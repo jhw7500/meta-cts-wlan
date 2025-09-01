@@ -1,0 +1,11 @@
+[Unit]
+Description=Install wlan.deb once
+After=network.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/scripts/install_wlan.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
