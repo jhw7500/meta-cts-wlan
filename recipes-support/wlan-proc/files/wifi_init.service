@@ -1,0 +1,15 @@
+[Unit]
+Description=WiFi init Service
+#After=network.target
+DefaultDependencies=no
+Before=sysinit.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/scripts/wifi_init.sh
+#Restart=always
+RemainAfterExit=yes
+User=root
+
+[Install]
+WantedBy=multi-user.target

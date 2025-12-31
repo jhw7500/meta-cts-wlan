@@ -7,7 +7,11 @@ enable_usb_getty () {
 }
 
 EXTRA_KERNEL_ARGS += "console=ttyGS0,115200"
+PACKAGECONFIG:append:pn-net-snmp = " agent "
+
 IMAGE_INSTALL:append = " systemd-serialgetty"
+IMAGE_INSTALL:append = " net-snmp-server-snmpd"
+IMAGE_INSTALL:append = " net-snmp-server"
 #IMAGE_INSTALL += "firmware-imx"
 IMAGE_INSTALL:remove = "sysklogd"
 PACKAGE_EXCLUDE = "sysklogd"
@@ -93,13 +97,16 @@ CORE_IMAGE_EXTRA_INSTALL += "libnftnl"
 CORE_IMAGE_EXTRA_INSTALL += "bpftrace"
 CORE_IMAGE_EXTRA_INSTALL += "bpftool"
 CORE_IMAGE_EXTRA_INSTALL += "pahole"
+CORE_IMAGE_EXTRA_INSTALL += "audit"
 CORE_IMAGE_EXTRA_INSTALL += "inotify-tools"
 CORE_IMAGE_EXTRA_INSTALL += "libpcap libpcap-dev"
-CORE_IMAGE_EXTRA_INSTALL += "avahi-daemon avahi-utils avahi-autoipd libavahi-client"
+#CORE_IMAGE_EXTRA_INSTALL += "avahi-daemon avahi-utils avahi-autoipd libavahi-client"
 CORE_IMAGE_EXTRA_INSTALL += "ipcalc"
 CORE_IMAGE_EXTRA_INSTALL += "networkd-dispatcher"
 CORE_IMAGE_EXTRA_INSTALL += "dtc"
 CORE_IMAGE_EXTRA_INSTALL += "gunicorn"
+CORE_IMAGE_EXTRA_INSTALL += "python3-matplotlib"
+CORE_IMAGE_EXTRA_INSTALL += "python3-gpiod"
 CORE_IMAGE_EXTRA_INSTALL += " \
     python3-aioredis python3-async-timeout python3-attrs python3-bcrypt \
     python3-certifi python3-cffi python3-charset-normalizer python3-click \
@@ -122,58 +129,146 @@ CORE_IMAGE_EXTRA_INSTALL += "cts-rootfs"
 CORE_IMAGE_EXTRA_INSTALL += "wlan-proc"
 CORE_IMAGE_EXTRA_INSTALL += "systemd-preset"
 
+CORE_IMAGE_EXTRA_INSTALL += "net-persistent-mac"
+CORE_IMAGE_EXTRA_INSTALL += "net-snmp"
+CORE_IMAGE_EXTRA_INSTALL += "netcat"
+CORE_IMAGE_EXTRA_INSTALL += "netcf"
+CORE_IMAGE_EXTRA_INSTALL += "netdata"
+CORE_IMAGE_EXTRA_INSTALL += "netns"
+CORE_IMAGE_EXTRA_INSTALL += "netperf"
+CORE_IMAGE_EXTRA_INSTALL += "netsniff-ng"
+CORE_IMAGE_EXTRA_INSTALL += "iptraf-ng"
+CORE_IMAGE_EXTRA_INSTALL += "ipvsadm"
+CORE_IMAGE_EXTRA_INSTALL += "ipset"
+CORE_IMAGE_EXTRA_INSTALL += "ipmitool"
+CORE_IMAGE_EXTRA_INSTALL += "ippool"
+CORE_IMAGE_EXTRA_INSTALL += "traceroute"
+CORE_IMAGE_EXTRA_INSTALL += "wget"
+CORE_IMAGE_EXTRA_INSTALL += "ntopng"
+CORE_IMAGE_EXTRA_INSTALL += "atop"
+CORE_IMAGE_EXTRA_INSTALL += "mtr"
+CORE_IMAGE_EXTRA_INSTALL += "lldpd"
+CORE_IMAGE_EXTRA_INSTALL += "vlan"
+CORE_IMAGE_EXTRA_INSTALL += "vnstat"
+CORE_IMAGE_EXTRA_INSTALL += "bmon"
+CORE_IMAGE_EXTRA_INSTALL += "collectd"
+CORE_IMAGE_EXTRA_INSTALL += "iftop"
+CORE_IMAGE_EXTRA_INSTALL += "ifupdown"
+CORE_IMAGE_EXTRA_INSTALL += "ifplugd"
+CORE_IMAGE_EXTRA_INSTALL += "ifenslave"
+#CORE_IMAGE_EXTRA_INSTALL += "docker-moby"
+CORE_IMAGE_EXTRA_INSTALL += "bind"
+CORE_IMAGE_EXTRA_INSTALL += "iotop"
+CORE_IMAGE_EXTRA_INSTALL += "iwd"
+CORE_IMAGE_EXTRA_INSTALL += "smartmontools"
+CORE_IMAGE_EXTRA_INSTALL += "fio"
+CORE_IMAGE_EXTRA_INSTALL += "rsync"
+CORE_IMAGE_EXTRA_INSTALL += "libpcre2"
+#CORE_IMAGE_EXTRA_INSTALL += "cockpit"
+#CORE_IMAGE_EXTRA_INSTALL += "webmin"
+#IMAGE_INSTALL:remove = " connman connman-client iwd "
+#CORE_IMAGE_EXTRA_INSTALL += "networkmanager"
+#CORE_IMAGE_EXTRA_INSTALL += "packagegroup-meta-networking"
+#CORE_IMAGE_EXTRA_INSTALL += "packagegroup-fsl-network"
+
+CORE_IMAGE_EXTRA_INSTALL += "packagegroup-meta-webserver"
+CORE_IMAGE_EXTRA_INSTALL += "webmin-module-status"
+CORE_IMAGE_EXTRA_INSTALL += "webmin-module-smart-status"
+CORE_IMAGE_EXTRA_INSTALL += "webmin-module-system-status"
+CORE_IMAGE_EXTRA_INSTALL += "webmin-module-software"
+CORE_IMAGE_EXTRA_INSTALL += "webmin-module-sshd"
+CORE_IMAGE_EXTRA_INSTALL += "webmin-module-tcpwrappers"
+CORE_IMAGE_EXTRA_INSTALL += "webmin-module-webminlog"
+CORE_IMAGE_EXTRA_INSTALL += "webmin-module-logrotate"
+CORE_IMAGE_EXTRA_INSTALL += "webmin-module-syslog"
+CORE_IMAGE_EXTRA_INSTALL += "webmin-module-acl"
+CORE_IMAGE_EXTRA_INSTALL += "webmin-module-filemin"
+CORE_IMAGE_EXTRA_INSTALL += "webmin-module-net"
+CORE_IMAGE_EXTRA_INSTALL += "webmin-module-package-updates"
+CORE_IMAGE_EXTRA_INSTALL += "webmin-module-shell"
+CORE_IMAGE_EXTRA_INSTALL += "webmin-module-syslog"
+CORE_IMAGE_EXTRA_INSTALL += "webmin-module-time"
+CORE_IMAGE_EXTRA_INSTALL += "webmin-module-xinetd"
+CORE_IMAGE_EXTRA_INSTALL += "webmin-module-inetd"
+CORE_IMAGE_EXTRA_INSTALL += "webmin-module-init"
+CORE_IMAGE_EXTRA_INSTALL += "webmin-module-inittab"
+CORE_IMAGE_EXTRA_INSTALL += "webmin-module-backup-config"
+CORE_IMAGE_EXTRA_INSTALL += "webmin-module-cron"
+CORE_IMAGE_EXTRA_INSTALL += "webmin-module-mount"
+CORE_IMAGE_EXTRA_INSTALL += "webmin-module-samba"
+CORE_IMAGE_EXTRA_INSTALL += "webmin-module-tunnel"
+CORE_IMAGE_EXTRA_INSTALL += "webmin-module-bandwidth"
+CORE_IMAGE_EXTRA_INSTALL += "webmin-module-mon"
+CORE_IMAGE_EXTRA_INSTALL += "webmin-module-updown"
+CORE_IMAGE_EXTRA_INSTALL += "webmin-module-custom"
+CORE_IMAGE_EXTRA_INSTALL += "webmin-module-usermin"
+CORE_IMAGE_EXTRA_INSTALL += "webmin-module-man"
+CORE_IMAGE_EXTRA_INSTALL += "webmin-module-webmin"
+CORE_IMAGE_EXTRA_INSTALL += "webmin-module-REDACTED_PUBLIC_EXPORTwd"
+CORE_IMAGE_EXTRA_INSTALL += "webmin-module-change-user"
+CORE_IMAGE_EXTRA_INSTALL += "webmin-module-webmincron"
+CORE_IMAGE_EXTRA_INSTALL += "webmin-theme-authentic-theme"
+CORE_IMAGE_EXTRA_INSTALL += "webmin-theme-blue-theme"
+CORE_IMAGE_EXTRA_INSTALL += "webmin-theme-gray-theme"
+CORE_IMAGE_EXTRA_INSTALL += "webmin-dbg"
+CORE_IMAGE_EXTRA_INSTALL += "webmin-dev"
+
+CORE_IMAGE_EXTRA_INSTALL += "lib-perl"
+CORE_IMAGE_EXTRA_INSTALL += "perl-module-b"
+CORE_IMAGE_EXTRA_INSTALL += "perl-module-base"
+CORE_IMAGE_EXTRA_INSTALL += "perl-module-bytes"
+CORE_IMAGE_EXTRA_INSTALL += "perl-module-constant"
+CORE_IMAGE_EXTRA_INSTALL += "perl-module-digest"
+CORE_IMAGE_EXTRA_INSTALL += "perl-module-digest-base"
+CORE_IMAGE_EXTRA_INSTALL += "perl-module-digest-md5"
+CORE_IMAGE_EXTRA_INSTALL += "perl-module-digest-sha"
+CORE_IMAGE_EXTRA_INSTALL += "perl-module-encode"
+CORE_IMAGE_EXTRA_INSTALL += "perl-module-encode--pm"
+CORE_IMAGE_EXTRA_INSTALL += "perl-module-encode-encoder"
+CORE_IMAGE_EXTRA_INSTALL += "perl-module-encode-alias"
+CORE_IMAGE_EXTRA_INSTALL += "perl-module-encode-config"
+CORE_IMAGE_EXTRA_INSTALL += "perl-module-encode-configlocal-pm"
+CORE_IMAGE_EXTRA_INSTALL += "perl-module-encode-encoding"
+CORE_IMAGE_EXTRA_INSTALL += "perl-module-encode-mime-name"
+CORE_IMAGE_EXTRA_INSTALL += "perl-module-exporter"
+CORE_IMAGE_EXTRA_INSTALL += "perl-module-filehandle"
+CORE_IMAGE_EXTRA_INSTALL += "perl-module-integer"
+CORE_IMAGE_EXTRA_INSTALL += "perl-module-lib"
+CORE_IMAGE_EXTRA_INSTALL += "perl-module-mime-base64"
+CORE_IMAGE_EXTRA_INSTALL += "perl-module-parent"
+CORE_IMAGE_EXTRA_INSTALL += "perl-module-storable"
+CORE_IMAGE_EXTRA_INSTALL += "perl-module-term-ansicolor"
+CORE_IMAGE_EXTRA_INSTALL += "perl-module-tie-handle"
+CORE_IMAGE_EXTRA_INSTALL += "perl-module-tie-stdhandle"
+CORE_IMAGE_EXTRA_INSTALL += "perl-module-time-hires"
+CORE_IMAGE_EXTRA_INSTALL += "perl-module-time-piece"
+CORE_IMAGE_EXTRA_INSTALL += "perl-module-time-seconds"
+CORE_IMAGE_EXTRA_INSTALL += "perl-module-perlio"
+
 DEMO_FEATURES += "web-ui"
 
 #IMAGE_INSTALL:remove = "spidev-test"
 TOOLCHAIN_HOST_TASK:append = "nativesdk-glibc"
 
+# 오프라인 preset 집행을 위한 래퍼 준비
 do_rootfs[depends] += "systemd-systemctl-native:do_populate_sysroot"
-SYSTEMCTL_NATIVE ?= "${STAGING_BINDIR_NATIVE}/systemctl"
 
-DISABLE_UNITS ?= "\
-  dhcpcd.service psplash-quit.service weston.service \
-  openvswitch.service openvswitch-switch.service connman.service \
-  smb.service nmb.service avahi-daemon.socket avahi-daemon.service \
-  containerd.service nfs-server.service proc-fs-nfsd.mount \
-  systemd-networkd-wait-online.service ovsdb-server.service \
-"
+# 가장 마지막에 실행되도록 append 형태 권장
+ROOTFS_POSTPROCESS_COMMAND:append = " ; apply_systemd_presets "
 
-ROOTFS_POSTPROCESS_COMMAND += "cts_units_wants_cleanup; drop_sysv_links; mask_sysv_generated_units; run_preset_all;"
-
-cts_units_wants_cleanup() {
-    # 모든 target의 wants/requires 링크 제거
-    for u in ${DISABLE_UNITS}; do
-        find ${IMAGE_ROOTFS}/etc/systemd/system -type d \( -name "*.wants" -o -name "*.requires" \) -exec rm -f {}/$u \; 2>/dev/null || true
-        rm -f ${IMAGE_ROOTFS}/etc/systemd/system/*/$u 2>/dev/null || true
-    done
-    # avahi 전용 잔여 링크 제거(보강)
-    find ${IMAGE_ROOTFS}/etc/systemd/system -type l -name 'avahi-daemon.*' -delete 2>/dev/null || true
-}
-
-# SysV로 올라오는 서비스 목록(필요 시 추가)
-SYSV_UNITS_DROP ?= "samba openvswitch-switch"
-
-drop_sysv_links() {
-    for name in ${SYSV_UNITS_DROP}; do
-        for d in ${IMAGE_ROOTFS}/etc/rc*.d; do
-            [ -d "$d" ] || continue
-            rm -f "$d"/*${name}* 2>/dev/null || true
-        done
-        # init.d 자체를 비활성화하고 싶으면 아래 사용
-        # mv ${IMAGE_ROOTFS}/etc/init.d/${name} ${IMAGE_ROOTFS}/etc/init.d/${name}.disabled 2>/dev/null || true
-    done
-}
-
-# generator가 만든 유닛을 완전히 차단(마스크)
-mask_sysv_generated_units() {
-    install -d ${IMAGE_ROOTFS}/etc/systemd/system
-    for name in ${SYSV_UNITS_DROP}; do
-        ln -sf /dev/null ${IMAGE_ROOTFS}/etc/systemd/system/${name}.service
-    done
-}
-
-run_preset_all() {
-    if [ -x "${SYSTEMCTL_NATIVE}" ]; then
-        ${SYSTEMCTL_NATIVE} --root=${IMAGE_ROOTFS} preset-all --preset-mode=full || true
+# ★ 쉘 함수 — 파이썬 확장 없이 경로 상수 사용 (안정)
+apply_systemd_presets() {
+    # systemd 배포에서만 동작
+    if ${@bb.utils.contains('DISTRO_FEATURES','systemd','true','false',d)}; then
+        helper="${STAGING_BINDIR_NATIVE}/systemd-systemctl"
+        if [ -x "$helper" ]; then
+            bbnote "apply_systemd_presets: using $helper"
+            # systemd 버전별 호환: 신형 옵션 실패 시 구문으로 폴백
+            "$helper" --root="${IMAGE_ROOTFS}" --preset-mode=full preset-all || \
+            "$helper" --root="${IMAGE_ROOTFS}" preset-all || \
+            bbwarn "apply_systemd_presets: preset-all returned non-zero (ignored)"
+CORE_IMAGE_EXTRA_INSTALL += "networkmanager"        else
+            bbwarn "apply_systemd_presets: helper not found at $helper"
+        fi
     fi
 }

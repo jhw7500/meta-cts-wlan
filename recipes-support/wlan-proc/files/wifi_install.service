@@ -1,6 +1,7 @@
 [Unit]
 Description=Install wlan.deb once
 After=network.target
+#Before=sysinit.target
 
 [Service]
 Type=oneshot

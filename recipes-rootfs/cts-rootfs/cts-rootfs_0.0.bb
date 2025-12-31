@@ -3,13 +3,12 @@ DESCRIPTION = "cts-rootfs installer"
 LICENSE = "CLOSED"
 LIC_FILES_CHKSUM = ""
 RDEPENDS:${PN} += "bash libnl libnl-genl bluez5 libpcap"
+DEPENDS += "dpkg-native"
 FILESEXTRAPATHS:prepend = "${THISDIR}/files:"
 #INSANE_SKIP:${PN} += "already-stripped"
 #INSANE_SKIP:${PN} += "buildpaths"
 #INSANE_SKIP:${PN} += "file-rdeps"
-
 SRC_URI = " \
-           file://conf/bridge_init.conf \
 	   file://firmware/nxp/pcie9098_wlan_v1_.bin \
            file://firmware/nxp/pcieuart9098_combo_v1_.bin \
            file://firmware/nxp/region_power_cfg_raw_file.bin \
@@ -18,30 +17,31 @@ SRC_URI = " \
            file://firmware/nxp/uartuart9098_bt_v1_.bin \
            file://firmware/nxp/wifi_mod_para_.conf \
            file://firmware/nxp/WlanCalData_ext_RD.conf \
-           file://bin/iw_new \
-           file://bin/mlanutl \
-           file://bin/mlan2040coex \
-           file://bin/mlanconfig \
-           file://bin/mlanevent.exe \
-           file://bin/mfgbridge \
            file://network/22-eth0.network \
            "
 
+SRC_URI += "file://deb/wlan-package.tar;unpack=false"
 SRC_URI += "file://deb/wlan.deb;unpack=false"
-SRC_URI += "file://deb/wlan-proc-0.0.1.deb;unpack=false"
-SRC_URI += "file://deb/wifi-manager_1.0.2_all.deb;unpack=false"
+SRC_URI += "file://deb/wlan-proc-0.1.0.deb;unpack=false"
+SRC_URI += "file://deb/wlan-proc-0.1.1.deb;unpack=false"
+SRC_URI += "file://deb/wlan-proc-0.1.2.deb;unpack=false"
+#SRC_URI += "file://deb/wifi-manager_1.0.4_all.deb;unpack=false"
+SRC_URI += "file://deb/mfgtool.tar;unpack=false"
+SRC_URI += "file://deb/webmin_usr.tar;unpack=false"
+SRC_URI += "file://deb/webmin_etc.tar;unpack=false"
 
 do_install () {
     echo "DEBUG: checking contents of ${WORKDIR}"
     ls -al ${WORKDIR}
 
-    install -d ${D}/home/root
-    install -m 0755 ${WORKDIR}/conf/bridge_init.conf ${D}/home/root/bridge_init.conf
-
     install -d ${D}/opt/wlan/deb
-    install -m 0755 ${WORKDIR}/deb/wlan.deb ${D}/opt/wlan/deb/wlan.deb
-    install -m 0755 ${WORKDIR}/deb/wlan-proc-0.0.1.deb ${D}/opt/wlan/deb/wlan-proc-0.0.1.deb
-    install -m 0755 ${WORKDIR}/deb/wifi-manager_1.0.2_all.deb ${D}/opt/wlan/deb/wifi-manager_1.0.2_all.deb
+    install -m 0644 -t ${D}/opt/wlan/deb/ ${WORKDIR}/deb/*
+    #install -m 0644 ${WORKDIR}/deb/wlan.deb ${D}/opt/wlan/deb/wlan.deb
+    #install -m 0644 ${WORKDIR}/deb/wlan-proc-0.0.1.deb ${D}/opt/wlan/deb/wlan-proc-0.0.1.deb
+    #install -m 0644 ${WORKDIR}/deb/wlan-proc-0.0.4.deb ${D}/opt/wlan/deb/wlan-proc-0.0.4.deb
+    #install -m 0644 ${WORKDIR}/deb/wifi-manager_1.0.2_all.deb ${D}/opt/wlan/deb/wifi-manager_1.0.2_all.deb
+    #install -m 0644 ${WORKDIR}/deb/wifi-manager_1.0.4_all.deb ${D}/opt/wlan/deb/wifi-manager_1.0.4_all.deb
+    #install -m 0644 ${WORKDIR}/deb/mfgtool.tar ${D}/opt/wlan/deb/mfgtool.tar
 
     install -d ${D}/usr/lib/firmware/nxp
     install -m 0644 ${WORKDIR}/firmware/nxp/pcie9098_wlan_v1_.bin ${D}/usr/lib/firmware/nxp/pcie9098_wlan_v1_.bin
@@ -57,16 +57,19 @@ do_install () {
     #cd ${WORKDIR}/firmware/nxp/config
     #find . -type f -exec install -m 0644 {} ${D}/lib/firmware/nxp/config/{} \;
 
-    install -d ${D}/usr/local/bin
-    install -m 0755 ${WORKDIR}/bin/iw_new ${D}/usr/local/bin/iw_new
-    install -m 0755 ${WORKDIR}/bin/mlanutl ${D}/usr/local/bin/mlanutl
-    install -m 0755 ${WORKDIR}/bin/mlan2040coex ${D}/usr/local/bin/mlan2040coex
-    install -m 0755 ${WORKDIR}/bin/mlanconfig ${D}/usr/local/bin/mlanconfig
-    install -m 0755 ${WORKDIR}/bin/mlanevent.exe ${D}/usr/local/bin/mlanevent
-    install -m 0755 ${WORKDIR}/bin/mfgbridge ${D}/usr/local/bin/mfgbridge
+    #install -d ${D}/usr/local/bin
+    #install -m 0755 ${WORKDIR}/bin/iw_new ${D}/usr/local/bin/iw_new
+    #install -m 0755 ${WORKDIR}/bin/mlanutl ${D}/usr/local/bin/mlanutl
+    #install -m 0755 ${WORKDIR}/bin/mlan2040coex ${D}/usr/local/bin/mlan2040coex
+    #install -m 0755 ${WORKDIR}/bin/mlanconfig ${D}/usr/local/bin/mlanconfig
+    #install -m 0755 ${WORKDIR}/bin/mlanevent.exe ${D}/usr/local/bin/mlanevent
 
     install -d ${D}/etc/systemd/network
-    install -m 0755 ${WORKDIR}/network/22-eth0.network ${D}/etc/systemd/network/22-eth0.network
+    install -m 0644 ${WORKDIR}/network/22-eth0.network ${D}/etc/systemd/network/22-eth0.network
+
+    #install -d ${D}/usr/local/logger
+    #install -m 0644 ${WORKDIR}/logger/sUTILS.py ${D}/usr/local/logger/sUTILS.py
+    #install -m 0755 ${WORKDIR}/logger/switchd.py ${D}/usr/local/logger/switchd.py
 
     #install -d ${D}/usr/local/scripts
     #install -m 0755 ${WORKDIR}/scripts/wifi_led.sh ${D}/usr/local/scripts/wifi_led.sh
@@ -84,13 +87,23 @@ do_install () {
     #mkdir -p ${D}/var/lib/dpkg/info
     #dpkg-deb -x ${WORKDIR}/wlan-proc-0.0.1.deb ${D}/
     #dpkg-deb -e ${WORKDIR}/wlan-proc-0.0.1.deb ${D}/var/lib/dpkg/info/
+    #dpkg-deb -x ${WORKDIR}/deb/wlan.deb ${D}
 }
 
+#do_install:append() {
+#    install -d ${D}/usr/local/mfgtool
+#    install -m 0644 ${WORKDIR}/mfgtool/bridge_init.conf ${D}/usr/local/mfgtool/bridge_init.conf
+#    install -m 0755 ${WORKDIR}/mfgtool/mfgbridge.conf ${D}/usr/local/mfgtool/mfgbridge
+#}
+
 FILES:${PN} += " \
-    /opt/wlan/deb/wlan.deb \
-    /opt/wlan/deb/wlan-proc-0.0.1.deb \
-    /opt/wlan/deb/wifi-manager_1.0.2_all.deb \
-    /home/root/bridge_init.conf \
+    #/opt/wlan/deb/wlan.deb \
+    #/opt/wlan/deb/wlan-proc-0.0.1.deb \
+    #/opt/wlan/deb/wlan-proc-0.0.4.deb \
+    #/opt/wlan/deb/wifi-manager_1.0.2_all.deb \
+    #/opt/wlan/deb/wifi-manager_1.0.4_all.deb \
+    #/opt/wlan/deb/mfgtool.tar \
+    /opt/wlan/deb/* \
     /usr/lib/firmware/nxp/pcie9098_wlan_v1_.bin \
     /usr/lib/firmware/nxp/pcieuart9098_combo_v1_.bin \
     /usr/lib/firmware/nxp/region_power_cfg_raw_file.bin \
@@ -99,14 +112,19 @@ FILES:${PN} += " \
     /usr/lib/firmware/nxp/uartuart9098_bt_v1_.bin \
     /usr/lib/firmware/nxp/wifi_mod_para_.conf \
     /usr/lib/firmware/nxp/WlanCalData_ext_RD.conf \
-    /usr/local/bin/iw_new \
-    /usr/local/bin/mlanutl \
-    /usr/local/bin/mlan2040coex \
-    /usr/local/bin/mlanconfig \
-    /usr/local/bin/mlanevent \
-    /usr/local/bin/mfgbridge \
     /etc/systemd/network/22-eth0.network \
 "
 
 #INSANE_SKIP_${PN} += "installed-vs-shipped"
 
+#PACKAGES:remove = "${PN}-mfgtool"
+#PACKAGES =. "${PN}-mfgtool"
+#ALLOW_EMPTY:${PN}-mfgtool = "1"
+
+#FILES:${PN}-mfgtool = " \
+#  /usr/local/mfgtool/ \
+#  /usr/local/mfgtool/* \
+#"
+
+#INSANE_SKIP:${PN}-mfgtool += "already-stripped"
+#FILES:${PN}:remove = "/usr/local/mfgtool/*"

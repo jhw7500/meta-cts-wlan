@@ -22,6 +22,9 @@ DISABLE_UNITS ?= "\
   avahi-daemon.service \
   avahi-daemon.socket \
   containerd.service \
+  netdata.service \
+  ntopng.service \
+  redis.service \
 "
 
 ENABLE_UNITS ?= "\
