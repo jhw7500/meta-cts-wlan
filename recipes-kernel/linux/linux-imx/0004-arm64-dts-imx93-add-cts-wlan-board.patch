@@ -1,0 +1,299 @@
+From: hwjo <hwjo@cantops.biz>
+Subject: [PATCH] arm64: dts: imx93: add CTS-WLAN-AZ01 board
+
+Add a dedicated CTS-WLAN-AZ01 board device tree that includes the EVK
+device tree and removes the EVK-only regulators, usdhc3_pwrseq and
+sound-wm8962 nodes via /delete-node/.
+
+Not yet wired into the build: KERNEL_DEVICETREE for machine
+imx93-11x11-lpddr4x-evk is derived from KERNEL_DEVICETREE_BASENAME
+("imx93-11x11-evk"), so imx93-cts-wlan.dtb is compiled by the kernel but
+not deployed. Selecting it requires a KERNEL_DEVICETREE entry in this
+layer and a matching fdt_file in the u-boot environment.
+
+Upstream-Status: Inappropriate [product specific]
+---
+diff --git a/arch/arm64/boot/dts/freescale/Makefile b/arch/arm64/boot/dts/freescale/Makefile
+index 025a2a8b0739..450a02d611e8 100644
+--- a/arch/arm64/boot/dts/freescale/Makefile
++++ b/arch/arm64/boot/dts/freescale/Makefile
+@@ -375,6 +375,7 @@ dtb-$(CONFIG_ARCH_MXC) += imx93-11x11-evk.dtb \
+ 			  imx93-11x11-evk-mt9m114.dtb \
+ 			  imx93-11x11-evk-ld.dtb \
+ 			  imx93-11x11-evk-rpmsg.dtb imx93-11x11-evk-rpmsg-lpv.dtb
++dtb-$(CONFIG_ARCH_MXC) += imx93-cts-wlan.dtb
+ 
+ imx93-11x11-evk-pmic-pf0900-dtbs := imx93-11x11-evk.dtb imx93-11x11-evk-pmic-pf0900.dtbo
+ imx93-11x11-evk-pmic-pf0900-root-dtbs := imx93-11x11-evk-root.dtb imx93-11x11-evk-pmic-pf0900.dtbo
+diff --git a/arch/arm64/boot/dts/freescale/imx93-cts-wlan.dts b/arch/arm64/boot/dts/freescale/imx93-cts-wlan.dts
+new file mode 100644
+index 000000000000..119f3977992b
+--- /dev/null
++++ b/arch/arm64/boot/dts/freescale/imx93-cts-wlan.dts
+@@ -0,0 +1,266 @@
++// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
++/*
++ * Copyright 2026 Cantops
++ * CTS-WLAN-AZ01 V0.3 board
++ * Based on NXP i.MX93 11x11 EVK
++ */
++
++/dts-v1/;
++
++#include <dt-bindings/leds/common.h>
++#include "imx93-11x11-evk.dts"
++
++/ {
++	model = "Cantops CTS-WLAN-AZ01";
++	compatible = "cantops,cts-wlan-az01", "fsl,imx93-11x11-evk", "fsl,imx93";
++
++	/* ============================================
++	 * DELETE: EVK-only regulators and nodes
++	 * ============================================ */
++	/delete-node/ regulator-can2-stby;
++	/delete-node/ regulator-vdd-12v;
++	/delete-node/ regulator-audio-pwr;
++	/delete-node/ regulator-dvdd_sel;
++	/delete-node/ regulator-dvdd;
++	/delete-node/ regulator-vdd;
++	/delete-node/ regulator-vddo;
++	/delete-node/ regulator-vaa_sel;
++	/delete-node/ regulator-avdd;
++	/delete-node/ usdhc3_pwrseq;
++	/delete-node/ sound-wm8962;
++	/delete-node/ sound-micfil;
++	/delete-node/ bt_sco_codec;
++	/delete-node/ sound-bt-sco;
++	/delete-node/ sound-xcvr;
++
++	/* ============================================
++	 * MODIFY: WiFi power regulator
++	 * GPIO_IO23 (RFREG_nEN) is controlled by switchs node.
++	 * This regulator becomes a dummy always-on supply.
++	 * ============================================ */
++	reg_usdhc3_vmmc: regulator-usdhc3 {
++		/delete-property/ gpio;
++		/delete-property/ startup-delay-us;
++		/delete-property/ enable-active-high;
++		regulator-always-on;
++	};
++
++	/* ============================================
++	 * ADD: GPIO LEDs
++	 * ============================================ */
++	leds {
++		compatible = "gpio-leds";
++		pinctrl-names = "default";
++		pinctrl-0 = <&pinctrl_gpio_led>;
++
++		status {
++			label = "status";
++			gpios = <&gpio2 29 GPIO_ACTIVE_HIGH>;
++			linux,default-trigger = "heartbeat";
++			function = LED_FUNCTION_STATUS;
++			default-state = "on";
++		};
++
++		wlan-led {
++			label = "wlan";
++			gpios = <&gpio2 27 GPIO_ACTIVE_HIGH>;
++			linux,default-trigger = "netdev";
++			function = LED_FUNCTION_WLAN;
++			default-state = "off";
++		};
++
++		lan-led {
++			label = "lan";
++			gpios = <&gpio2 28 GPIO_ACTIVE_HIGH>;
++			linux,default-trigger = "netdev";
++			function = LED_FUNCTION_LAN;
++			default-state = "off";
++		};
++	};
++
++	/* ============================================
++	 * ADD: GPIO Switches (power/antenna control)
++	 * ============================================ */
++	switchs {
++		compatible = "gpio-leds";
++		pinctrl-names = "default";
++		pinctrl-0 = <&pinctrl_gpio_switch>;
++
++		pmic {
++			label = "PMIC_nRST";
++			gpios = <&gpio2 12 GPIO_ACTIVE_LOW>;
++			default-state = "off";
++		};
++
++		vreg {
++			label = "5VREG_nEN";
++			gpios = <&gpio2 24 GPIO_ACTIVE_LOW>;
++			default-state = "on";
++		};
++
++		rfreg {
++			label = "RFREG_nEN";
++			gpios = <&gpio2 23 GPIO_ACTIVE_LOW>;
++			default-state = "on";
++		};
++
++		sw_sel1 {
++			label = "SW_SEL1";
++			gpios = <&gpio2 16 GPIO_ACTIVE_HIGH>;
++			default-state = "off";
++		};
++
++		sw_sel2 {
++			label = "SW_SEL2";
++			gpios = <&gpio2 17 GPIO_ACTIVE_HIGH>;
++			default-state = "on";
++		};
++	};
++};
++
++/* ============================================
++ * DISABLE: Unused peripherals
++ * ============================================ */
++
++/* Audio */
++&sai1 { status = "disabled"; };
++&sai3 { status = "disabled"; };
++&micfil { status = "disabled"; };
++&xcvr { status = "disabled"; };
++
++/* Display */
++&dphy { status = "disabled"; };
++&dsi { status = "disabled"; };
++&lcdif { status = "disabled"; };
++&media_blk_ctrl { status = "disabled"; };
++
++/* Camera */
++&epxp { status = "disabled"; };
++&cameradev { status = "disabled"; };
++&isi_0 { status = "disabled"; };
++&mipi_csi { status = "disabled"; };
++
++/* CAN */
++&flexcan2 { status = "disabled"; };
++
++/* ENET2 - not used on CTS */
++&fec { status = "disabled"; };
++
++/* I2C3 - no devices on CTS */
++&lpi2c3 { status = "disabled"; };
++
++/* USB2 - not present on CTS */
++&usbotg2 { status = "disabled"; };
++
++/* ============================================
++ * MODIFY: Ethernet ENET1 (eqos)
++ * PHY address 1 -> 0, add reset/IRQ GPIO
++ * ============================================ */
++&eqos {
++	mdio {
++		/delete-node/ ethernet-phy@1;
++
++		ethphy1: ethernet-phy@0 {
++			reg = <0>;
++			eee-broken-1000t;
++			reset-gpios = <&gpio2 26 GPIO_ACTIVE_LOW>;
++			reset-assert-us = <10000>;
++			reset-deassert-us = <80000>;
++			/* interrupt-parent = <&gpio2>; */
++			/* interrupts = <25 IRQ_TYPE_LEVEL_LOW>; */
++		};
++	};
++};
++
++/* ============================================
++ * MODIFY: I2C1 - remove EVK devices, add MCP3422
++ * ============================================ */
++&lpi2c1 {
++	/delete-node/ wm8962@1a;
++	/delete-node/ hdmi@3d;
++	/delete-node/ lsm6dsm@6a;
++
++	mcp3422: adc@68 {
++		compatible = "microchip,mcp3422";
++		reg = <0x68>;
++	};
++};
++
++/* ============================================
++ * MODIFY: I2C2 - remove GPIO expanders, fix PMIC IRQ
++ * ============================================ */
++&lpi2c2 {
++	/delete-node/ gpio@22;
++	/delete-node/ mfd@34;
++
++	pmic@25 {
++		pinctrl-names = "default";
++		pinctrl-0 = <&pinctrl_pmic>;
++		interrupt-parent = <&gpio2>;
++		interrupts = <22 IRQ_TYPE_LEVEL_LOW>;
++	};
++};
++
++/* ============================================
++ * MODIFY: Bluetooth - remove pcal6524 assert GPIO
++ * ============================================ */
++&lpuart5 {
++	/delete-property/ pinctrl-assert-gpios;
++};
++
++/* ============================================
++ * MODIFY: USB1 - simplify (no TCPC)
++ * ============================================ */
++&usbotg1 {
++	/delete-property/ usb-role-switch;
++	/delete-node/ port;
++};
++
++/* ============================================
++ * MODIFY: usdhc3 - remove pcal6524 references
++ * ============================================ */
++&usdhc3 {
++	/delete-property/ mmc-pwrseq;
++	/delete-property/ pinctrl-assert-gpios;
++	/delete-node/ wifi_wake_host;
++};
++
++/* ============================================
++ * PINCTRL: New groups for CTS board
++ * ============================================ */
++&iomuxc {
++	/* Ethernet GPIO (reset, interrupt) */
++	pinctrl_enet_gpio: enetgpiogrp {
++		fsl,pins = <
++			MX93_PAD_GPIO_IO25__GPIO2_IO25	0x31e	/* ENET_nINT */
++			MX93_PAD_GPIO_IO26__GPIO2_IO26	0x31e	/* ENET_nRST */
++		>;
++	};
++
++	/* PMIC interrupt */
++	pinctrl_pmic: pmicgrp {
++		fsl,pins = <
++			MX93_PAD_GPIO_IO22__GPIO2_IO22	0x31e
++		>;
++	};
++
++	/* GPIO LEDs */
++	pinctrl_gpio_led: gpioledgrp {
++		fsl,pins = <
++			MX93_PAD_GPIO_IO27__GPIO2_IO27	0x31e	/* WLAN_STATUS */
++			MX93_PAD_GPIO_IO28__GPIO2_IO28	0x31e	/* LAN_STATUS */
++			MX93_PAD_GPIO_IO29__GPIO2_IO29	0x31e	/* SYS_STATUS */
++		>;
++	};
++
++	/* GPIO Switches (power control, antenna select) */
++	pinctrl_gpio_switch: gpioswitchgrp {
++		fsl,pins = <
++			MX93_PAD_GPIO_IO12__GPIO2_IO12	0x31e	/* PMIC_nRST */
++			MX93_PAD_GPIO_IO16__GPIO2_IO16	0x31e	/* SW_SEL1 */
++			MX93_PAD_GPIO_IO17__GPIO2_IO17	0x31e	/* SW_SEL2 */
++			MX93_PAD_GPIO_IO23__GPIO2_IO23	0x31e	/* RFREG_nEN */
++			MX93_PAD_GPIO_IO24__GPIO2_IO24	0x31e	/* 5VREG_nEN */
++		>;
++	};
++};

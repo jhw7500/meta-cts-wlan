@@ -1,12 +1,17 @@
 FILESEXTRAPATHS:prepend := "${THISDIR}/${PN}:"
 
 SRC_URI += " \
+    file://0001-input-add-cts-longpress-button.patch \
+    file://0002-arm64-dts-imx93-evk-cts-board-wiring.patch \
+    file://0003-arm64-dts-imx93-raise-thermal-trips.patch \
+    file://0004-arm64-dts-imx93-add-cts-wlan-board.patch \
     file://0001-ip-net.cfg \
     file://0002-usb-mcp-led.cfg \
     file://0003-thermal-optimize.cfg \
     file://0004-bridge-tune.cfg \
     file://0005-bridge-fastpath.cfg \
     file://0006-extra-firmware.cfg \
+    file://0007-cts-board.cfg \
     file://regulatory.db \
     file://regulatory.db.p7s \
  "
@@ -21,6 +26,7 @@ DELTA_KERNEL_DEFCONFIG:append = " \
     0004-bridge-tune.cfg \
     0005-bridge-fastpath.cfg \
     0006-extra-firmware.cfg \
+    0007-cts-board.cfg \
 "
 
 do_configure:append() {
