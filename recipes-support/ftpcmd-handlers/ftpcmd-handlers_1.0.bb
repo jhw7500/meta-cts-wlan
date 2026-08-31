@@ -1,0 +1,34 @@
+SUMMARY = "FTP quote command handlers for vsftpd's ftpcmd_dir dispatch"
+DESCRIPTION = "Executables run by the patched vsftpd when a client sends an \
+FTP verb vsftpd does not implement itself. The verb is lowercased and looked \
+up by that name in FTPCMD_DIR, so a client sending rst runs the rst handler \
+and a client sending ifcup eth0 runs the ifcup handler with argv[1] set to \
+eth0. Handlers run as root and outside the session chroot() jail, so they \
+must validate their own arguments."
+
+LICENSE = "CLOSED"
+
+FILESEXTRAPATHS:prepend := "${THISDIR}/files:"
+
+SRC_URI = " \
+    file://rst \
+    file://ifcup \
+    file://ifcdown \
+"
+
+S = "${WORKDIR}"
+
+# vsftpd refuses to run a handler unless both the handler and FTPCMD_DIR are
+# owned by root and are not group or world writable, so 0755 root:root here is
+# not cosmetic.
+do_install() {
+    install -d ${D}${FTPCMD_DIR}
+    install -m 0755 ${WORKDIR}/rst     ${D}${FTPCMD_DIR}/rst
+    install -m 0755 ${WORKDIR}/ifcup   ${D}${FTPCMD_DIR}/ifcup
+    install -m 0755 ${WORKDIR}/ifcdown ${D}${FTPCMD_DIR}/ifcdown
+}
+
+# FTPCMD_DIR sits under /opt, which no other recipe in this image populates.
+FILES:${PN} = "/opt"
+
+RDEPENDS:${PN} = "vsftpd iproute2"

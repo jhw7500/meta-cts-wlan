@@ -1,0 +1,20 @@
+#!/bin/sh
+# Reboot the board.  Reached over FTP as: quote rst
+#
+# Run by vsftpd's privileged parent, as root, with cwd / and a fixed PATH.
+# Takes no arguments.
+set -u
+
+if [ "$#" -ne 0 ]; then
+    echo "usage: rst  (takes no arguments)"
+    exit 2
+fi
+
+echo "reboot scheduled"
+
+# Detach, so vsftpd can flush the 200 reply to the client before the board
+# goes down.  stdout/stderr are redirected away from the reply pipe so that
+# vsftpd sees end-of-output immediately.
+( sleep 2; /sbin/reboot ) >/dev/null 2>&1 &
+
+exit 0
