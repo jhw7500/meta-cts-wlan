@@ -51,8 +51,6 @@ The feature is off unless ftpcmd_enable=YES, and ftpcmd_dir defaults to
 Upstream-Status: Inappropriate [BSP specific]
 
 diff -Naur orig/extcmd.c new/extcmd.c
-diff -Naur orig/extcmd.c new/extcmd.c
-diff -Naur orig/extcmd.c new/extcmd.c
 --- orig/extcmd.c	1970-01-01 00:00:00.000000000 +0000
 +++ new/extcmd.c	2026-08-31 07:45:33.376006739 +0000
 @@ -0,0 +1,734 @@
