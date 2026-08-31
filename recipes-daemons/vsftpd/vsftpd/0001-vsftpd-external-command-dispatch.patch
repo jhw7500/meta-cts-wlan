@@ -5,8 +5,15 @@ An FTP verb vsftpd does not implement is answered with "500 Unknown
 command.". With ftpcmd_enable=YES it is instead looked up as a same-named
 (lowercased) executable in ftpcmd_dir, and run; "rst" runs ftpcmd_dir/rst,
 "SITE ifcup eth0" runs ftpcmd_dir/ifcup with argv[1] = "eth0". The handler's
-stdout and stderr come back to the client as the reply body, and its exit
-status picks the reply code: 0 gives 200, anything else 550.
+exit status picks the reply code: 0 gives 200, anything else 550.
+
+Every reply is a single line. A multiline reply is legal FTP and a conforming
+client reads it correctly, but a client that judges the code from one line
+alone mis-reads the continuation lines as the next command's reply and is off
+by one from then on - a failure that reports success rather than erroring.
+Measured against a naive parser: five commands in a row turned into a wrong
+answer with no error raised. So the handler's stdout and stderr go to the
+server log rather than onto the wire.
 
 Handlers are run by the privileged parent process rather than by the session
 process, because the session process runs as the logged-in user and inside
@@ -36,9 +43,11 @@ The feature is off unless ftpcmd_enable=YES, and ftpcmd_dir defaults to
 Upstream-Status: Inappropriate [BSP specific]
 
 diff -Naur orig/extcmd.c new/extcmd.c
+diff -Naur orig/extcmd.c new/extcmd.c
+diff -Naur orig/extcmd.c new/extcmd.c
 --- orig/extcmd.c	1970-01-01 00:00:00.000000000 +0000
-+++ new/extcmd.c	2026-08-31 06:31:52.751812601 +0000
-@@ -0,0 +1,707 @@
++++ new/extcmd.c	2026-08-31 07:45:33.376006739 +0000
+@@ -0,0 +1,734 @@
 +/*
 + * Part of Very Secure FTPd
 + * Licence: GPL v2
@@ -80,8 +89,8 @@ diff -Naur orig/extcmd.c new/extcmd.c
 +#define VSF_EXTCMD_MAX_ARGS       8
 +/* Most handler output we will relay back to the client. */
 +#define VSF_EXTCMD_MAX_OUTPUT     4000
-+/* Most reply lines we will relay back to the client. */
-+#define VSF_EXTCMD_MAX_LINES      64
++/* Most handler output we will fold into the server log line. */
++#define VSF_EXTCMD_LOG_OUTPUT_LEN 500
 +/* How long a handler may run before it is killed. */
 +#define VSF_EXTCMD_TIMEOUT_SECS   30
 +/* Longest "NAME=<address>" we hand a handler; an IPv6 literal fits. */
@@ -120,7 +129,7 @@ diff -Naur orig/extcmd.c new/extcmd.c
 +                                    unsigned int len);
 +static void extcmd_write_reply(struct vsf_session* p_sess, int status,
 +                               const struct mystr* p_name_str,
-+                               const struct mystr* p_out_str);
++                               const struct mystr* p_reason_str);
 +static long extcmd_now_ms(void);
 +
 +int
@@ -180,6 +189,25 @@ diff -Naur orig/extcmd.c new/extcmd.c
 +  {
 +    str_append_text(&s_log_str, " exited ");
 +    str_append_ulong(&s_log_str, (unsigned long) status);
++  }
++  /* The handler's own output never goes on the wire (see extcmd_write_reply),
++   * so it is recorded here instead. Folded onto one line because a log entry
++   * is one line.
++   */
++  if (!str_isempty(&s_out_str))
++  {
++    static struct mystr s_folded_str;
++    str_copy(&s_folded_str, &s_out_str);
++    str_replace_char(&s_folded_str, '\n', ' ');
++    /* str_trunc() insists the new length be strictly under the allocation, so
++     * it may only be called when the string is actually longer than the cap.
++     */
++    if (str_getlen(&s_folded_str) > VSF_EXTCMD_LOG_OUTPUT_LEN)
++    {
++      str_trunc(&s_folded_str, VSF_EXTCMD_LOG_OUTPUT_LEN);
++    }
++    str_append_text(&s_log_str, " output: ");
++    str_append_str(&s_log_str, &s_folded_str);
 +  }
 +  vsf_log_line(p_sess, kVSFLogEntryDebug, &s_log_str);
 +  extcmd_write_reply(p_sess, status, &s_name_str, &s_out_str);
@@ -697,13 +725,17 @@ diff -Naur orig/extcmd.c new/extcmd.c
 +static void
 +extcmd_write_reply(struct vsf_session* p_sess, int status,
 +                   const struct mystr* p_name_str,
-+                   const struct mystr* p_out_str)
++                   const struct mystr* p_reason_str)
 +{
-+  static struct mystr s_rest_str;
-+  static struct mystr s_tail_str;
 +  static struct mystr s_final_str;
-+  int code = (status == 0) ? FTP_NOOPOK : FTP_FILEFAIL;
-+  unsigned int lines = 0;
++  /* Every reply here is a single line. A multiline reply is legal FTP and a
++   * conforming client reads it correctly, but a client that judges the code
++   * from one line alone silently mis-reads the continuation lines as the next
++   * command's reply, and from then on every answer is off by one - a failure
++   * that reports success rather than erroring. Staying on one line makes the
++   * dispatch safe without knowing how the client is written. The handler's
++   * output goes to the server log instead of the wire.
++   */
 +  if (status == VSF_EXTCMD_STATUS_TIMEOUT)
 +  {
 +    str_alloc_text(&s_final_str, "Command timed out: ");
@@ -711,18 +743,21 @@ diff -Naur orig/extcmd.c new/extcmd.c
 +    vsf_cmdio_write_str(p_sess, FTP_FILEFAIL, &s_final_str);
 +    return;
 +  }
-+  str_copy(&s_rest_str, p_out_str);
-+  while (!str_isempty(&s_rest_str) && lines < VSF_EXTCMD_MAX_LINES)
-+  {
-+    str_split_char(&s_rest_str, &s_tail_str, '\n');
-+    vsf_cmdio_write_str_hyphen(p_sess, code, &s_rest_str);
-+    str_copy(&s_rest_str, &s_tail_str);
-+    lines++;
-+  }
 +  if (status == VSF_EXTCMD_STATUS_ERROR)
 +  {
++    /* p_reason_str is our own explanation here, not handler output, so it is
++     * safe and useful to put on the wire. It is already a single line.
++     */
 +    str_alloc_text(&s_final_str, "Command not available: ");
 +    str_append_str(&s_final_str, p_name_str);
++    if (!str_isempty(p_reason_str))
++    {
++      static struct mystr s_reason_copy_str;
++      str_copy(&s_reason_copy_str, p_reason_str);
++      str_replace_char(&s_reason_copy_str, '\n', ' ');
++      str_append_text(&s_final_str, " - ");
++      str_append_str(&s_final_str, &s_reason_copy_str);
++    }
 +    vsf_cmdio_write_str(p_sess, FTP_FILEFAIL, &s_final_str);
 +    return;
 +  }
@@ -733,7 +768,8 @@ diff -Naur orig/extcmd.c new/extcmd.c
 +    str_append_text(&s_final_str, " exited ");
 +    str_append_ulong(&s_final_str, (unsigned long) status);
 +  }
-+  vsf_cmdio_write_str(p_sess, code, &s_final_str);
++  vsf_cmdio_write_str(p_sess, (status == 0) ? FTP_NOOPOK : FTP_FILEFAIL,
++                      &s_final_str);
 +}
 +
 +static long

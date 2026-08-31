@@ -17,5 +17,12 @@ do_install:append() {
 # ftpcmd_dir and run as root. Handlers ship in the ftpcmd-handlers recipe.
 ftpcmd_enable=YES
 ftpcmd_dir=${FTPCMD_DIR}
+
+# Handler output is deliberately kept off the wire, so it is recorded here
+# instead. vsftpd only opens vsftpd_log_file (the log that carries every entry
+# type) when dual_log_enable is set or xferlog_std_format is off; the plain
+# xferlog takes transfer entries only and would drop these. Dual logging keeps
+# the standard xferlog intact for anything already reading it.
+dual_log_enable=YES
 VSFTPD_CONF_EOF
 }
