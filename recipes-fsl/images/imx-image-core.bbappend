@@ -267,7 +267,7 @@ apply_systemd_presets() {
             "$helper" --root="${IMAGE_ROOTFS}" --preset-mode=full preset-all || \
             "$helper" --root="${IMAGE_ROOTFS}" preset-all || \
             bbwarn "apply_systemd_presets: preset-all returned non-zero (ignored)"
-CORE_IMAGE_EXTRA_INSTALL += "networkmanager"        else
+        else
             bbwarn "apply_systemd_presets: helper not found at $helper"
         fi
     fi
