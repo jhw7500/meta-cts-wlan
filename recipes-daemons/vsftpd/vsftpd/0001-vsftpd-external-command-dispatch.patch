@@ -21,13 +21,14 @@ the chroot() jail, where neither the handler nor the interfaces it needs to
 touch are reachable. Consequently the parent keeps its privileges for the
 whole session while ftpcmd_enable is set.
 
-Note this is broader than the session_support retention immediately below it
-in minimize_privilege(), which applies only to non-anonymous sessions: the
-ftpcmd_enable return is unconditional, so an anonymous session also leaves a
-privileged parent behind. The bare-verb call site in process_post_login() has
-no anonymity check either, while the SITE call site inherits vsftpd's own
-!is_anonymous gate at postlogin.c:300. The whole path is therefore gated only
-by anonymous_enable=NO in vsftpd.conf.
+An anonymous session is excluded at three points, so the feature does not
+rest on anonymous_enable=NO alone: vsf_extcmd_try() returns without
+dispatching; vsf_extcmd_process_req() refuses on the privileged side as well,
+because the session process is untrusted and every check is repeated there;
+and minimize_privilege() keeps the parent's privileges only for a
+non-anonymous session, which matches the session_support retention
+immediately below it. Turning anonymous_enable on later therefore does not
+expose the handlers.
 
 Handlers get a fixed environment: PATH, HOME, SHELL and IFS, plus
 FTPCMD_LOCAL_ADDR and FTPCMD_REMOTE_ADDR carrying the two ends of the control
@@ -53,7 +54,7 @@ Upstream-Status: Inappropriate [BSP specific]
 diff -Naur orig/extcmd.c new/extcmd.c
 --- orig/extcmd.c	1970-01-01 00:00:00.000000000 +0000
 +++ new/extcmd.c	2026-08-31 07:45:33.376006739 +0000
-@@ -0,0 +1,734 @@
+@@ -0,0 +1,743 @@
 +/*
 + * Part of Very Secure FTPd
 + * Licence: GPL v2
@@ -151,6 +152,14 @@ diff -Naur orig/extcmd.c new/extcmd.c
 +  {
 +    return 0;
 +  }
++  /* An anonymous session never reaches a handler. The SITE call site already
++   * inherits vsftpd's own !is_anonymous gate, but the bare verb call site
++   * does not, and handlers run as root outside the chroot() jail.
++   */
++  if (p_sess->is_anonymous)
++  {
++    return 0;
++  }
 +  /* The handler is run by the privileged parent, which only exists in the
 +   * two process model.
 +   */
@@ -243,6 +252,7 @@ diff -Naur orig/extcmd.c new/extcmd.c
 +   */
 +  if (!tunable_ftpcmd_enable || tunable_ftpcmd_dir == 0 ||
 +      tunable_ftpcmd_dir[0] != '/' ||
++      p_sess->is_anonymous ||
 +      !extcmd_name_ok(&s_name_str, &s_name_str) ||
 +      !extcmd_args_ok(&s_args_str))
 +  {
@@ -916,10 +926,10 @@ diff -Naur orig/postprivparent.c new/postprivparent.c
     * now is to minimize the privilege we need in order to act as a helper
     * to the child.
     */
-+  if (tunable_ftpcmd_enable)
++  if (tunable_ftpcmd_enable && !p_sess->is_anonymous)
 +  {
-+    /* External command handlers are run from here, and they need to run as
-+     * root and outside of any chroot() jail, so we have to keep what we have.
++    /* Handlers run from here as root, outside any chroot() jail, so keep
++     * what we have. An anonymous session never runs one and gets no reprieve.
 +     */
 +    return;
 +  }
