@@ -1,0 +1,922 @@
+From: Yocto BSP integration
+Subject: [PATCH] vsftpd: run ftpcmd_dir handlers for unimplemented FTP verbs
+
+An FTP verb vsftpd does not implement is answered with "500 Unknown
+command.". With ftpcmd_enable=YES it is instead looked up as a same-named
+(lowercased) executable in ftpcmd_dir, and run; "rst" runs ftpcmd_dir/rst,
+"SITE ifcup eth0" runs ftpcmd_dir/ifcup with argv[1] = "eth0". The handler's
+stdout and stderr come back to the client as the reply body, and its exit
+status picks the reply code: 0 gives 200, anything else 550.
+
+Handlers are run by the privileged parent process rather than by the session
+process, because the session process runs as the logged-in user and inside
+the chroot() jail, where neither the handler nor the interfaces it needs to
+touch are reachable. Consequently the parent keeps its privileges while
+ftpcmd_enable is set, exactly as it already does for session_support.
+
+Guards, all re-checked on the privileged side because the session process is
+untrusted: the verb must be [a-z0-9_-] and not start with '-' or '_';
+arguments are limited to a conservative character set, 8 of them, 255 bytes;
+ftpcmd_dir and the handler must be owned by root and not group or world
+writable; the handler must be a regular file (lstat, so never a symlink) and
+executable; output is capped at 4000 bytes over 64 reply lines; a handler is
+SIGKILLed after 30 seconds. Handlers get a fixed environment and are execve'd
+directly, so no shell parses the arguments.
+
+The feature is off unless ftpcmd_enable=YES, and ftpcmd_dir defaults to
+/opt/ftpcmd/bin.
+
+Upstream-Status: Inappropriate [BSP specific]
+
+diff -Naur orig/extcmd.c new/extcmd.c
+--- orig/extcmd.c	1970-01-01 00:00:00.000000000 +0000
++++ new/extcmd.c	2026-08-31 04:39:46.896731110 +0000
+@@ -0,0 +1,641 @@
++/*
++ * Part of Very Secure FTPd
++ * Licence: GPL v2
++ * extcmd.c
++ *
++ * Dispatch of FTP verbs vsftpd does not implement itself to same-named
++ * executables living in a trusted directory (ftpcmd_dir). The unprivileged
++ * session process only validates and forwards the request; the privileged
++ * parent does the fork()/execve(), so handlers run as root and outside the
++ * chroot() jail the session is confined to.
++ */
++
++#include "extcmd.h"
++#include "session.h"
++#include "str.h"
++#include "tunables.h"
++#include "privsock.h"
++#include "ftpcmdio.h"
++#include "ftpcodes.h"
++#include "logging.h"
++#include "sysutil.h"
++#include "twoprocess.h"
++
++#include <errno.h>
++#include <fcntl.h>
++#include <poll.h>
++#include <signal.h>
++#include <time.h>
++#include <sys/stat.h>
++#include <sys/types.h>
++#include <sys/wait.h>
++#include <unistd.h>
++
++/* Longest handler name we will look for. */
++#define VSF_EXTCMD_MAX_NAME_LEN   32
++/* Longest argument string we will forward. */
++#define VSF_EXTCMD_MAX_ARGS_LEN   255
++/* Most arguments we will hand to a handler. */
++#define VSF_EXTCMD_MAX_ARGS       8
++/* Most handler output we will relay back to the client. */
++#define VSF_EXTCMD_MAX_OUTPUT     4000
++/* Most reply lines we will relay back to the client. */
++#define VSF_EXTCMD_MAX_LINES      64
++/* How long a handler may run before it is killed. */
++#define VSF_EXTCMD_TIMEOUT_SECS   30
++
++/* Status values sent back over the privileged socket, alongside 0..255 which
++ * are ordinary handler exit codes.
++ */
++#define VSF_EXTCMD_STATUS_ERROR   (-1)
++#define VSF_EXTCMD_STATUS_TIMEOUT (-2)
++
++static int extcmd_name_ok(const struct mystr* p_cmd_str,
++                          struct mystr* p_name_str);
++static int extcmd_args_ok(const struct mystr* p_args_str);
++static int extcmd_path_ok(const struct mystr* p_path_str,
++                          struct mystr* p_err_str);
++static int extcmd_build_argv(const struct mystr* p_name_str,
++                             const struct mystr* p_args_str,
++                             char* p_buf, unsigned int buf_len,
++                             char** p_argv, unsigned int argv_len);
++static int extcmd_exec(const char* p_path, char** p_argv,
++                       struct mystr* p_out_str);
++static void extcmd_child(int write_fd, const char* p_path, char** p_argv);
++static void extcmd_collect(int read_fd, struct mystr* p_out_str,
++                           int* p_timed_out);
++static void extcmd_append_sanitised(struct mystr* p_out_str, char* p_buf,
++                                    unsigned int len);
++static void extcmd_write_reply(struct vsf_session* p_sess, int status,
++                               const struct mystr* p_name_str,
++                               const struct mystr* p_out_str);
++static long extcmd_now_ms(void);
++
++int
++vsf_extcmd_try(struct vsf_session* p_sess, const struct mystr* p_cmd_str,
++               const struct mystr* p_arg_str)
++{
++  static struct mystr s_name_str;
++  static struct mystr s_out_str;
++  static struct mystr s_log_str;
++  int status;
++  char result;
++  if (!tunable_ftpcmd_enable || tunable_ftpcmd_dir == 0)
++  {
++    return 0;
++  }
++  /* The handler is run by the privileged parent, which only exists in the
++   * two process model.
++   */
++  if (tunable_one_process_model || p_sess->child_fd == -1)
++  {
++    return 0;
++  }
++  if (!extcmd_name_ok(p_cmd_str, &s_name_str))
++  {
++    return 0;
++  }
++  if (!extcmd_args_ok(p_arg_str))
++  {
++    vsf_cmdio_write(p_sess, FTP_BADOPTS, "Invalid command arguments.");
++    return 1;
++  }
++  priv_sock_send_cmd(p_sess->child_fd, PRIV_SOCK_RUN_CMD);
++  priv_sock_send_str(p_sess->child_fd, &s_name_str);
++  priv_sock_send_str(p_sess->child_fd, p_arg_str);
++  result = priv_sock_get_result(p_sess->child_fd);
++  if (result != PRIV_SOCK_RESULT_OK)
++  {
++    /* No such handler - let the caller reject the command as it normally
++     * would.
++     */
++    return 0;
++  }
++  status = priv_sock_get_int(p_sess->child_fd);
++  str_empty(&s_out_str);
++  priv_sock_get_str(p_sess->child_fd, &s_out_str);
++  str_alloc_text(&s_log_str, "FTPCMD ");
++  str_append_str(&s_log_str, &s_name_str);
++  if (status == VSF_EXTCMD_STATUS_TIMEOUT)
++  {
++    str_append_text(&s_log_str, " timed out");
++  }
++  else if (status == VSF_EXTCMD_STATUS_ERROR)
++  {
++    str_append_text(&s_log_str, " failed to run");
++  }
++  else
++  {
++    str_append_text(&s_log_str, " exited ");
++    str_append_ulong(&s_log_str, (unsigned long) status);
++  }
++  vsf_log_line(p_sess, kVSFLogEntryDebug, &s_log_str);
++  extcmd_write_reply(p_sess, status, &s_name_str, &s_out_str);
++  return 1;
++}
++
++void
++vsf_extcmd_process_req(struct vsf_session* p_sess)
++{
++  static struct mystr s_name_str;
++  static struct mystr s_args_str;
++  static struct mystr s_path_str;
++  static struct mystr s_out_str;
++  char arg_buf[VSF_EXTCMD_MAX_NAME_LEN + VSF_EXTCMD_MAX_ARGS_LEN + 2];
++  char* p_argv[VSF_EXTCMD_MAX_ARGS + 2];
++  int status;
++  str_empty(&s_name_str);
++  str_empty(&s_args_str);
++  priv_sock_get_str(p_sess->parent_fd, &s_name_str);
++  priv_sock_get_str(p_sess->parent_fd, &s_args_str);
++  str_empty(&s_out_str);
++  /* Everything below is re-validated here: the child is unprivileged and its
++   * checks must not be trusted.
++   */
++  if (!tunable_ftpcmd_enable || tunable_ftpcmd_dir == 0 ||
++      tunable_ftpcmd_dir[0] != '/' ||
++      !extcmd_name_ok(&s_name_str, &s_name_str) ||
++      !extcmd_args_ok(&s_args_str))
++  {
++    priv_sock_send_result(p_sess->parent_fd, PRIV_SOCK_RESULT_BAD);
++    return;
++  }
++  str_alloc_text(&s_path_str, tunable_ftpcmd_dir);
++  str_append_char(&s_path_str, '/');
++  str_append_str(&s_path_str, &s_name_str);
++  if (!extcmd_path_ok(&s_path_str, &s_out_str))
++  {
++    if (str_isempty(&s_out_str))
++    {
++      /* No such handler at all. */
++      priv_sock_send_result(p_sess->parent_fd, PRIV_SOCK_RESULT_BAD);
++      return;
++    }
++    /* Present but unusable - say so rather than pretending it is unknown. */
++    priv_sock_send_result(p_sess->parent_fd, PRIV_SOCK_RESULT_OK);
++    priv_sock_send_int(p_sess->parent_fd, VSF_EXTCMD_STATUS_ERROR);
++    priv_sock_send_str(p_sess->parent_fd, &s_out_str);
++    return;
++  }
++  if (extcmd_build_argv(&s_name_str, &s_args_str, arg_buf, sizeof(arg_buf),
++                        p_argv, sizeof(p_argv) / sizeof(p_argv[0])) < 0)
++  {
++    str_alloc_text(&s_out_str, "Too many arguments.");
++    priv_sock_send_result(p_sess->parent_fd, PRIV_SOCK_RESULT_OK);
++    priv_sock_send_int(p_sess->parent_fd, VSF_EXTCMD_STATUS_ERROR);
++    priv_sock_send_str(p_sess->parent_fd, &s_out_str);
++    return;
++  }
++  status = extcmd_exec(str_getbuf(&s_path_str), p_argv, &s_out_str);
++  priv_sock_send_result(p_sess->parent_fd, PRIV_SOCK_RESULT_OK);
++  priv_sock_send_int(p_sess->parent_fd, status);
++  priv_sock_send_str(p_sess->parent_fd, &s_out_str);
++}
++
++/* Accepts [A-Za-z0-9_-], lowercases it, and rejects a leading '-' or '_' so a
++ * handler name can never be mistaken for a command line option. p_name_str may
++ * alias p_cmd_str.
++ */
++static int
++extcmd_name_ok(const struct mystr* p_cmd_str, struct mystr* p_name_str)
++{
++  static struct mystr s_build_str;
++  unsigned int len = str_getlen(p_cmd_str);
++  unsigned int i;
++  char first;
++  if (len == 0 || len > VSF_EXTCMD_MAX_NAME_LEN)
++  {
++    return 0;
++  }
++  str_empty(&s_build_str);
++  for (i = 0; i < len; ++i)
++  {
++    char the_char = str_get_char_at(p_cmd_str, i);
++    if (the_char >= 'A' && the_char <= 'Z')
++    {
++      the_char = (char) (the_char - 'A' + 'a');
++    }
++    else if (!((the_char >= 'a' && the_char <= 'z') ||
++               (the_char >= '0' && the_char <= '9') ||
++               the_char == '_' || the_char == '-'))
++    {
++      return 0;
++    }
++    str_append_char(&s_build_str, the_char);
++  }
++  first = str_get_char_at(&s_build_str, 0);
++  if (first == '-' || first == '_')
++  {
++    return 0;
++  }
++  str_copy(p_name_str, &s_build_str);
++  return 1;
++}
++
++/* Arguments are handed to execve() directly, so no shell is involved, but the
++ * character set is kept deliberately narrow so that a careless shell script
++ * handler cannot be talked into doing something else.
++ */
++static int
++extcmd_args_ok(const struct mystr* p_args_str)
++{
++  unsigned int len = str_getlen(p_args_str);
++  unsigned int i;
++  unsigned int argc = 0;
++  int in_token = 0;
++  if (len > VSF_EXTCMD_MAX_ARGS_LEN)
++  {
++    return 0;
++  }
++  for (i = 0; i < len; ++i)
++  {
++    char the_char = str_get_char_at(p_args_str, i);
++    if (the_char == ' ')
++    {
++      in_token = 0;
++      continue;
++    }
++    if (!((the_char >= 'A' && the_char <= 'Z') ||
++          (the_char >= 'a' && the_char <= 'z') ||
++          (the_char >= '0' && the_char <= '9') ||
++          the_char == '_' || the_char == '-' || the_char == '.' ||
++          the_char == ':' || the_char == ',' || the_char == '=' ||
++          the_char == '+' || the_char == '@' || the_char == '/'))
++    {
++      return 0;
++    }
++    if (!in_token)
++    {
++      in_token = 1;
++      argc++;
++      if (argc > VSF_EXTCMD_MAX_ARGS)
++      {
++        return 0;
++      }
++    }
++  }
++  return 1;
++}
++
++/* Returns 1 if the handler may be run. Returns 0 with p_err_str left empty if
++ * there simply is no such handler, and 0 with p_err_str set if one exists but
++ * fails the trust checks.
++ */
++static int
++extcmd_path_ok(const struct mystr* p_path_str, struct mystr* p_err_str)
++{
++  struct stat statbuf;
++  str_empty(p_err_str);
++  /* lstat(), not stat(): a symlink is never an acceptable handler, since its
++   * target is outside the checks below.
++   */
++  if (lstat(str_getbuf(p_path_str), &statbuf) != 0)
++  {
++    return 0;
++  }
++  if (!S_ISREG(statbuf.st_mode))
++  {
++    str_alloc_text(p_err_str, "Handler is not a regular file.");
++    return 0;
++  }
++  if (statbuf.st_uid != 0)
++  {
++    str_alloc_text(p_err_str, "Handler is not owned by root.");
++    return 0;
++  }
++  if (statbuf.st_mode & (S_IWGRP | S_IWOTH))
++  {
++    str_alloc_text(p_err_str, "Handler is group or world writable.");
++    return 0;
++  }
++  if (!(statbuf.st_mode & S_IXUSR))
++  {
++    str_alloc_text(p_err_str, "Handler is not executable.");
++    return 0;
++  }
++  if (stat(tunable_ftpcmd_dir, &statbuf) != 0)
++  {
++    str_alloc_text(p_err_str, "Handler directory is missing.");
++    return 0;
++  }
++  if (!S_ISDIR(statbuf.st_mode) || statbuf.st_uid != 0 ||
++      (statbuf.st_mode & (S_IWGRP | S_IWOTH)))
++  {
++    str_alloc_text(p_err_str, "Handler directory is not trusted.");
++    return 0;
++  }
++  return 1;
++}
++
++/* Lays "name\0arg\0arg\0" out in p_buf and points p_argv at each piece.
++ * Returns the argument count, or -1 if it does not fit.
++ */
++static int
++extcmd_build_argv(const struct mystr* p_name_str,
++                  const struct mystr* p_args_str,
++                  char* p_buf, unsigned int buf_len,
++                  char** p_argv, unsigned int argv_len)
++{
++  unsigned int name_len = str_getlen(p_name_str);
++  unsigned int args_len = str_getlen(p_args_str);
++  unsigned int argc = 0;
++  char* p_scan;
++  char* p_end;
++  if (name_len + args_len + 2 > buf_len || argv_len < 2)
++  {
++    return -1;
++  }
++  vsf_sysutil_memcpy(p_buf, str_getbuf(p_name_str), name_len);
++  p_buf[name_len] = '\0';
++  p_argv[argc++] = p_buf;
++  p_scan = p_buf + name_len + 1;
++  vsf_sysutil_memcpy(p_scan, str_getbuf(p_args_str), args_len);
++  p_scan[args_len] = '\0';
++  p_end = p_scan + args_len;
++  while (p_scan < p_end)
++  {
++    while (p_scan < p_end && *p_scan == ' ')
++    {
++      *p_scan = '\0';
++      p_scan++;
++    }
++    if (p_scan >= p_end)
++    {
++      break;
++    }
++    if (argc + 1 >= argv_len)
++    {
++      return -1;
++    }
++    p_argv[argc++] = p_scan;
++    while (p_scan < p_end && *p_scan != ' ')
++    {
++      p_scan++;
++    }
++  }
++  p_argv[argc] = 0;
++  return (int) argc;
++}
++
++static int
++extcmd_exec(const char* p_path, char** p_argv, struct mystr* p_out_str)
++{
++  int pipefd[2];
++  int pid;
++  int wait_status = 0;
++  int timed_out = 0;
++  int status;
++  if (pipe(pipefd) != 0)
++  {
++    str_alloc_text(p_out_str, "Failed to create a pipe for the handler.");
++    return VSF_EXTCMD_STATUS_ERROR;
++  }
++  /* The privileged parent's SIGCHLD handler tears the session down when a
++   * child dies, which is exactly the wrong thing for a handler we intend to
++   * reap ourselves. Disarm it for the duration.
++   */
++  vsf_two_process_sigchld_suspend();
++  pid = fork();
++  if (pid < 0)
++  {
++    (void) close(pipefd[0]);
++    (void) close(pipefd[1]);
++    vsf_two_process_sigchld_resume();
++    str_alloc_text(p_out_str, "Failed to fork the handler.");
++    return VSF_EXTCMD_STATUS_ERROR;
++  }
++  if (pid == 0)
++  {
++    (void) close(pipefd[0]);
++    extcmd_child(pipefd[1], p_path, p_argv);
++    /* NOTREACHED */
++  }
++  (void) close(pipefd[1]);
++  extcmd_collect(pipefd[0], p_out_str, &timed_out);
++  (void) close(pipefd[0]);
++  if (timed_out)
++  {
++    (void) kill(pid, SIGKILL);
++  }
++  while (waitpid(pid, &wait_status, 0) < 0)
++  {
++    if (errno != EINTR)
++    {
++      wait_status = 0;
++      break;
++    }
++  }
++  vsf_two_process_sigchld_resume();
++  if (timed_out)
++  {
++    return VSF_EXTCMD_STATUS_TIMEOUT;
++  }
++  if (WIFEXITED(wait_status))
++  {
++    status = WEXITSTATUS(wait_status);
++  }
++  else if (WIFSIGNALED(wait_status))
++  {
++    status = 128 + WTERMSIG(wait_status);
++  }
++  else
++  {
++    status = VSF_EXTCMD_STATUS_ERROR;
++  }
++  return status;
++}
++
++static void
++extcmd_child(int write_fd, const char* p_path, char** p_argv)
++{
++  static char* s_envp[] =
++  {
++    (char*) "PATH=/usr/sbin:/usr/bin:/sbin:/bin",
++    (char*) "HOME=/",
++    (char*) "SHELL=/bin/sh",
++    (char*) "IFS= \t\n",
++    0
++  };
++  long open_max;
++  long fd_i;
++  int devnull;
++  if (dup2(write_fd, STDOUT_FILENO) < 0 || dup2(write_fd, STDERR_FILENO) < 0)
++  {
++    _exit(126);
++  }
++  devnull = open("/dev/null", O_RDONLY);
++  if (devnull >= 0)
++  {
++    (void) dup2(devnull, STDIN_FILENO);
++    if (devnull > STDERR_FILENO)
++    {
++      (void) close(devnull);
++    }
++  }
++  open_max = sysconf(_SC_OPEN_MAX);
++  if (open_max < 0 || open_max > 4096)
++  {
++    open_max = 4096;
++  }
++  for (fd_i = STDERR_FILENO + 1; fd_i < open_max; ++fd_i)
++  {
++    (void) close((int) fd_i);
++  }
++  /* vsftpd's own dispositions are of no use to the handler. Handled signals
++   * are reset by execve() anyway; these are the ones that might be ignored.
++   */
++  (void) signal(SIGPIPE, SIG_DFL);
++  (void) signal(SIGCHLD, SIG_DFL);
++  (void) signal(SIGALRM, SIG_DFL);
++  (void) signal(SIGTERM, SIG_DFL);
++  (void) signal(SIGHUP, SIG_DFL);
++  {
++    /* Not fatal if it fails; the handler just keeps the directory it
++     * inherited.
++     */
++    int chdir_ret = chdir("/");
++    (void) chdir_ret;
++  }
++  /* Self-imposed deadline, so a wedged handler dies even if it has REDACTED_PUBLIC_EXPORTed the
++   * pipe on to something else.
++   */
++  (void) alarm(VSF_EXTCMD_TIMEOUT_SECS);
++  (void) execve(p_path, p_argv, s_envp);
++  _exit(127);
++}
++
++static void
++extcmd_collect(int read_fd, struct mystr* p_out_str, int* p_timed_out)
++{
++  struct pollfd the_pollfd;
++  long deadline = extcmd_now_ms() + (VSF_EXTCMD_TIMEOUT_SECS * 1000L);
++  unsigned int total = 0;
++  *p_timed_out = 0;
++  while (1)
++  {
++    char buf[513];
++    long now = extcmd_now_ms();
++    int poll_ret;
++    ssize_t got;
++    if (now >= deadline)
++    {
++      *p_timed_out = 1;
++      return;
++    }
++    the_pollfd.fd = read_fd;
++    the_pollfd.events = POLLIN;
++    the_pollfd.revents = 0;
++    poll_ret = poll(&the_pollfd, 1, (int) (deadline - now));
++    if (poll_ret < 0)
++    {
++      if (errno == EINTR)
++      {
++        continue;
++      }
++      return;
++    }
++    if (poll_ret == 0)
++    {
++      *p_timed_out = 1;
++      return;
++    }
++    got = read(read_fd, buf, sizeof(buf) - 1);
++    if (got < 0)
++    {
++      if (errno == EINTR)
++      {
++        continue;
++      }
++      return;
++    }
++    if (got == 0)
++    {
++      /* EOF - the handler has closed its output. */
++      return;
++    }
++    if (total < VSF_EXTCMD_MAX_OUTPUT)
++    {
++      unsigned int room = VSF_EXTCMD_MAX_OUTPUT - total;
++      unsigned int take = (unsigned int) got;
++      if (take > room)
++      {
++        take = room;
++      }
++      extcmd_append_sanitised(p_out_str, buf, take);
++      total += take;
++    }
++    /* Past the cap we keep draining rather than leaving the handler blocked
++     * on a full pipe.
++     */
++  }
++}
++
++static void
++extcmd_append_sanitised(struct mystr* p_out_str, char* p_buf,
++                        unsigned int len)
++{
++  unsigned int i;
++  for (i = 0; i < len; ++i)
++  {
++    char the_char = p_buf[i];
++    if (the_char != '\n' && (the_char < 0x20 || the_char >= 0x7f))
++    {
++      p_buf[i] = '.';
++    }
++  }
++  p_buf[len] = '\0';
++  str_append_text(p_out_str, p_buf);
++}
++
++static void
++extcmd_write_reply(struct vsf_session* p_sess, int status,
++                   const struct mystr* p_name_str,
++                   const struct mystr* p_out_str)
++{
++  static struct mystr s_rest_str;
++  static struct mystr s_tail_str;
++  static struct mystr s_final_str;
++  int code = (status == 0) ? FTP_NOOPOK : FTP_FILEFAIL;
++  unsigned int lines = 0;
++  if (status == VSF_EXTCMD_STATUS_TIMEOUT)
++  {
++    str_alloc_text(&s_final_str, "Command timed out: ");
++    str_append_str(&s_final_str, p_name_str);
++    vsf_cmdio_write_str(p_sess, FTP_FILEFAIL, &s_final_str);
++    return;
++  }
++  str_copy(&s_rest_str, p_out_str);
++  while (!str_isempty(&s_rest_str) && lines < VSF_EXTCMD_MAX_LINES)
++  {
++    str_split_char(&s_rest_str, &s_tail_str, '\n');
++    vsf_cmdio_write_str_hyphen(p_sess, code, &s_rest_str);
++    str_copy(&s_rest_str, &s_tail_str);
++    lines++;
++  }
++  if (status == VSF_EXTCMD_STATUS_ERROR)
++  {
++    str_alloc_text(&s_final_str, "Command not available: ");
++    str_append_str(&s_final_str, p_name_str);
++    vsf_cmdio_write_str(p_sess, FTP_FILEFAIL, &s_final_str);
++    return;
++  }
++  str_alloc_text(&s_final_str, status == 0 ? "OK: " : "Failed: ");
++  str_append_str(&s_final_str, p_name_str);
++  if (status != 0)
++  {
++    str_append_text(&s_final_str, " exited ");
++    str_append_ulong(&s_final_str, (unsigned long) status);
++  }
++  vsf_cmdio_write_str(p_sess, code, &s_final_str);
++}
++
++static long
++extcmd_now_ms(void)
++{
++  struct timespec ts;
++  if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
++  {
++    return 0;
++  }
++  return (long) ts.tv_sec * 1000L + (long) (ts.tv_nsec / 1000000L);
++}
+diff -Naur orig/extcmd.h new/extcmd.h
+--- orig/extcmd.h	1970-01-01 00:00:00.000000000 +0000
++++ new/extcmd.h	2026-08-31 04:36:04.466577217 +0000
+@@ -0,0 +1,33 @@
++#ifndef VSF_EXTCMD_H
++#define VSF_EXTCMD_H
++
++struct mystr;
++struct vsf_session;
++
++/* vsf_extcmd_try()
++ * PURPOSE
++ * Attempt to service an FTP verb which vsftpd itself does not implement, by
++ * running a same-named (lowercased) executable out of tunable_ftpcmd_dir. The
++ * execution itself is carried out by the privileged parent process, so the
++ * handler runs as root and outside of any chroot() jail.
++ * PARAMETERS
++ * p_sess       - the current session object
++ * p_cmd_str    - the FTP verb, e.g. "RST"
++ * p_arg_str    - the raw argument string; may be empty
++ * RETURNS
++ * 1 if the command was handled and an FTP response has been written, 0 if the
++ * caller should carry on with its own handling (i.e. reject the command).
++ */
++int vsf_extcmd_try(struct vsf_session* p_sess, const struct mystr* p_cmd_str,
++                   const struct mystr* p_arg_str);
++
++/* vsf_extcmd_process_req()
++ * PURPOSE
++ * Privileged parent side of a PRIV_SOCK_RUN_CMD request. Validates the request
++ * afresh, then runs the handler and returns its exit status and output.
++ * PARAMETERS
++ * p_sess       - the current session object
++ */
++void vsf_extcmd_process_req(struct vsf_session* p_sess);
++
++#endif /* VSF_EXTCMD_H */
+diff -Naur orig/Makefile new/Makefile
+--- orig/Makefile	2026-08-31 04:32:59.525955252 +0000
++++ new/Makefile	2026-08-31 04:38:10.510364369 +0000
+@@ -18,7 +18,7 @@
+     ascii.o oneprocess.o twoprocess.o privops.o standalone.o hash.o \
+     tcpwrap.o ipaddrparse.o access.o features.o readwrite.o opts.o \
+     ssl.o sslslave.o ptracesandbox.o ftppolicy.o sysutil.o sysdeputil.o \
+-    seccompsandbox.o
++    seccompsandbox.o extcmd.o
+ 
+ 
+ .c.o:
+diff -Naur orig/parseconf.c new/parseconf.c
+--- orig/parseconf.c	2021-05-29 21:39:19.000000000 +0000
++++ new/parseconf.c	2026-08-31 04:38:10.511364384 +0000
+@@ -109,6 +109,7 @@
+   { "ftp_enable", &tunable_ftp_enable },
+   { "http_enable", &tunable_http_enable },
+   { "seccomp_sandbox", &tunable_seccomp_sandbox },
++  { "ftpcmd_enable", &tunable_ftpcmd_enable },
+   { "allow_writeable_chroot", &tunable_allow_writeable_chroot },
+   { 0, 0 }
+ };
+@@ -183,6 +184,7 @@
+   { "ca_certs_file", &tunable_ca_certs_file },
+   { "ssl_sni_hostname", &tunable_ssl_sni_hostname },
+   { "cmds_denied", &tunable_cmds_denied },
++  { "ftpcmd_dir", &tunable_ftpcmd_dir },
+   { 0, 0 }
+ };
+ 
+diff -Naur orig/postlogin.c new/postlogin.c
+--- orig/postlogin.c	2015-07-22 19:03:22.000000000 +0000
++++ new/postlogin.c	2026-08-31 04:39:13.269254270 +0000
+@@ -27,6 +27,7 @@
+ #include "ssl.h"
+ #include "vsftpver.h"
+ #include "opts.h"
++#include "extcmd.h"
+ 
+ /* Private local functions */
+ static void handle_pwd(struct vsf_session* p_sess);
+@@ -448,6 +449,11 @@
+       vsf_cmdio_write_exit(p_sess, FTP_BADCMD,
+                            "HTTP protocol commands not allowed.", 1);
+     }
++    else if (vsf_extcmd_try(p_sess, &p_sess->ftp_cmd_str,
++                            &p_sess->ftp_arg_str))
++    {
++      /* Serviced by an executable in ftpcmd_dir. */
++    }
+     else
+     {
+       vsf_cmdio_write(p_sess, FTP_BADCMD, "Unknown command.");
+@@ -1524,6 +1530,10 @@
+       vsf_cmdio_write(p_sess, FTP_SITEHELP, "UMASK HELP");
+     }
+   }
++  else if (vsf_extcmd_try(p_sess, &p_sess->ftp_arg_str, &s_site_args_str))
++  {
++    /* Serviced by an executable in ftpcmd_dir. */
++  }
+   else
+   {
+     vsf_cmdio_write(p_sess, FTP_BADCMD, "Unknown SITE command.");
+diff -Naur orig/postprivparent.c new/postprivparent.c
+--- orig/postprivparent.c	2012-09-16 03:59:27.000000000 +0000
++++ new/postprivparent.c	2026-08-31 04:39:13.269254270 +0000
+@@ -22,6 +22,7 @@
+ #include "sysstr.h"
+ #include "sysdeputil.h"
+ #include "seccompsandbox.h"
++#include "extcmd.h"
+ 
+ static void minimize_privilege(struct vsf_session* p_sess);
+ static void process_post_login_req(struct vsf_session* p_sess);
+@@ -73,6 +74,10 @@
+   {
+     cmd_process_pasv_accept(p_sess);
+   }
++  else if (tunable_ftpcmd_enable && cmd == PRIV_SOCK_RUN_CMD)
++  {
++    vsf_extcmd_process_req(p_sess);
++  }
+   else
+   {
+     die("bad request in process_post_login_req");
+@@ -86,6 +91,13 @@
+    * now is to minimize the privilege we need in order to act as a helper
+    * to the child.
+    */
++  if (tunable_ftpcmd_enable)
++  {
++    /* External command handlers are run from here, and they need to run as
++     * root and outside of any chroot() jail, so we have to keep what we have.
++     */
++    return;
++  }
+   if (!p_sess->is_anonymous && tunable_session_support)
+   {
+     /* Need to hang around to update logs, utmp, wtmp etc. on logout.
+diff -Naur orig/privsock.h new/privsock.h
+--- orig/privsock.h	2009-07-07 17:42:38.000000000 +0000
++++ new/privsock.h	2026-08-31 04:38:10.511364384 +0000
+@@ -169,6 +169,7 @@
+ #define PRIV_SOCK_PASV_ACTIVE       11
+ #define PRIV_SOCK_PASV_LISTEN       12
+ #define PRIV_SOCK_PASV_ACCEPT       13
++#define PRIV_SOCK_RUN_CMD           14
+ 
+ #define PRIV_SOCK_RESULT_OK         1
+ #define PRIV_SOCK_RESULT_BAD        2
+diff -Naur orig/tunables.c new/tunables.c
+--- orig/tunables.c	2026-08-31 04:32:59.526955266 +0000
++++ new/tunables.c	2026-08-31 04:38:20.475505669 +0000
+@@ -90,6 +90,7 @@
+ int tunable_ftp_enable;
+ int tunable_http_enable;
+ int tunable_seccomp_sandbox;
++int tunable_ftpcmd_enable;
+ int tunable_allow_writeable_chroot;
+ 
+ unsigned int tunable_accept_timeout;
+@@ -135,6 +136,7 @@
+ const char* tunable_listen_address6;
+ const char* tunable_cmds_allowed;
+ const char* tunable_cmds_denied;
++const char* tunable_ftpcmd_dir;
+ const char* tunable_hide_file;
+ const char* tunable_deny_file;
+ const char* tunable_user_sub_token;
+@@ -234,6 +236,7 @@
+   tunable_ftp_enable = 1;
+   tunable_http_enable = 0;
+   tunable_seccomp_sandbox = 1;
++  tunable_ftpcmd_enable = 0;
+   tunable_allow_writeable_chroot = 0;
+ 
+   tunable_accept_timeout = 60;
+@@ -283,6 +286,7 @@
+   install_str_setting(0, &tunable_listen_address6);
+   install_str_setting(0, &tunable_cmds_allowed);
+   install_str_setting(0, &tunable_cmds_denied);
++  install_str_setting("/opt/ftpcmd/bin", &tunable_ftpcmd_dir);
+   install_str_setting(0, &tunable_hide_file);
+   install_str_setting(0, &tunable_deny_file);
+   install_str_setting(0, &tunable_user_sub_token);
+diff -Naur orig/tunables.h new/tunables.h
+--- orig/tunables.h	2021-05-29 21:38:42.000000000 +0000
++++ new/tunables.h	2026-08-31 04:38:27.808609648 +0000
+@@ -91,6 +91,7 @@
+ extern int tunable_ftp_enable;                /* Allow FTP protocol */
+ extern int tunable_http_enable;               /* Allow HTTP protocol */
+ extern int tunable_seccomp_sandbox;           /* seccomp filter sandbox */
++extern int tunable_ftpcmd_enable;             /* run ftpcmd_dir handlers */
+ extern int tunable_allow_writeable_chroot;    /* Allow misconfiguration */
+ 
+ /* Integer/numeric defines */
+@@ -149,6 +150,7 @@
+ extern const char* tunable_ca_certs_file;
+ extern const char* tunable_ssl_sni_hostname;
+ extern const char* tunable_cmds_denied;
++extern const char* tunable_ftpcmd_dir;
+ 
+ #endif /* VSF_TUNABLES_H */
+ 
+diff -Naur orig/twoprocess.c new/twoprocess.c
+--- orig/twoprocess.c	2012-09-16 07:15:49.000000000 +0000
++++ new/twoprocess.c	2026-08-31 04:39:13.269254270 +0000
+@@ -63,6 +63,18 @@
+   vsf_sysutil_exit(0);
+ }
+ 
++void
++vsf_two_process_sigchld_suspend(void)
++{
++  vsf_sysutil_install_null_sighandler(kVSFSysUtilSigCHLD);
++}
++
++void
++vsf_two_process_sigchld_resume(void)
++{
++  vsf_sysutil_install_sighandler(kVSFSysUtilSigCHLD, handle_sigchld, 0, 1);
++}
++
+ static void
+ handle_sigterm(void* duff)
+ {
+diff -Naur orig/twoprocess.h new/twoprocess.h
+--- orig/twoprocess.h	2009-07-07 17:53:12.000000000 +0000
++++ new/twoprocess.h	2026-08-31 04:39:13.269254270 +0000
+@@ -82,5 +82,18 @@
+  */
+ void vsf_two_process_chown_upload(struct vsf_session* p_sess, int fd);
+ 
++/* vsf_two_process_sigchld_suspend()
++ * PURPOSE
++ * Detach the SIGCHLD handler which tears the session down when a child dies,
++ * so that a child forked on purpose can be reaped with waitpid() instead.
++ */
++void vsf_two_process_sigchld_suspend(void);
++
++/* vsf_two_process_sigchld_resume()
++ * PURPOSE
++ * Reinstate the SIGCHLD handler detached by vsf_two_process_sigchld_suspend().
++ */
++void vsf_two_process_sigchld_resume(void);
++
+ #endif /* VSF_TWOPROCESS_H */
+ 
