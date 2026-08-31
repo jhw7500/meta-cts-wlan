@@ -14,14 +14,21 @@ the chroot() jail, where neither the handler nor the interfaces it needs to
 touch are reachable. Consequently the parent keeps its privileges while
 ftpcmd_enable is set, exactly as it already does for session_support.
 
+Handlers get a fixed environment: PATH, HOME, SHELL and IFS, plus
+FTPCMD_LOCAL_ADDR and FTPCMD_REMOTE_ADDR carrying the two ends of the control
+connection. The local address is what lets a handler refuse to disturb the
+interface that is carrying the session it was invoked from - the reply is
+written after the handler exits, so cutting that interface loses the reply and
+locks the operator out of a single-homed board.
+
 Guards, all re-checked on the privileged side because the session process is
 untrusted: the verb must be [a-z0-9_-] and not start with '-' or '_';
 arguments are limited to a conservative character set, 8 of them, 255 bytes;
 ftpcmd_dir and the handler must be owned by root and not group or world
 writable; the handler must be a regular file (lstat, so never a symlink) and
 executable; output is capped at 4000 bytes over 64 reply lines; a handler is
-SIGKILLed after 30 seconds. Handlers get a fixed environment and are execve'd
-directly, so no shell parses the arguments.
+SIGKILLed after 30 seconds. Handlers are execve'd directly, so no shell parses
+the arguments.
 
 The feature is off unless ftpcmd_enable=YES, and ftpcmd_dir defaults to
 /opt/ftpcmd/bin.
@@ -30,8 +37,8 @@ Upstream-Status: Inappropriate [BSP specific]
 
 diff -Naur orig/extcmd.c new/extcmd.c
 --- orig/extcmd.c	1970-01-01 00:00:00.000000000 +0000
-+++ new/extcmd.c	2026-08-31 04:39:46.896731110 +0000
-@@ -0,0 +1,641 @@
++++ new/extcmd.c	2026-08-31 06:31:52.751812601 +0000
+@@ -0,0 +1,707 @@
 +/*
 + * Part of Very Secure FTPd
 + * Licence: GPL v2
@@ -77,6 +84,10 @@ diff -Naur orig/extcmd.c new/extcmd.c
 +#define VSF_EXTCMD_MAX_LINES      64
 +/* How long a handler may run before it is killed. */
 +#define VSF_EXTCMD_TIMEOUT_SECS   30
++/* Longest "NAME=<address>" we hand a handler; an IPv6 literal fits. */
++#define VSF_EXTCMD_MAX_ENV_LEN    80
++/* PATH, HOME, SHELL, IFS, the two addresses, and the terminator. */
++#define VSF_EXTCMD_MAX_ENVP       8
 +
 +/* Status values sent back over the privileged socket, alongside 0..255 which
 + * are ordinary handler exit codes.
@@ -93,9 +104,16 @@ diff -Naur orig/extcmd.c new/extcmd.c
 +                             const struct mystr* p_args_str,
 +                             char* p_buf, unsigned int buf_len,
 +                             char** p_argv, unsigned int argv_len);
-+static int extcmd_exec(const char* p_path, char** p_argv,
++static int extcmd_set_env(char* p_buf, unsigned int buf_len,
++                          const char* p_name, const char* p_value);
++static void extcmd_build_envp(const struct vsf_session* p_sess,
++                              char* p_local_buf, unsigned int local_len,
++                              char* p_remote_buf, unsigned int remote_len,
++                              char** p_envp, unsigned int envp_len);
++static int extcmd_exec(const char* p_path, char** p_argv, char** p_envp,
 +                       struct mystr* p_out_str);
-+static void extcmd_child(int write_fd, const char* p_path, char** p_argv);
++static void extcmd_child(int write_fd, const char* p_path, char** p_argv,
++                         char** p_envp);
 +static void extcmd_collect(int read_fd, struct mystr* p_out_str,
 +                           int* p_timed_out);
 +static void extcmd_append_sanitised(struct mystr* p_out_str, char* p_buf,
@@ -177,6 +195,9 @@ diff -Naur orig/extcmd.c new/extcmd.c
 +  static struct mystr s_out_str;
 +  char arg_buf[VSF_EXTCMD_MAX_NAME_LEN + VSF_EXTCMD_MAX_ARGS_LEN + 2];
 +  char* p_argv[VSF_EXTCMD_MAX_ARGS + 2];
++  char local_env_buf[VSF_EXTCMD_MAX_ENV_LEN];
++  char remote_env_buf[VSF_EXTCMD_MAX_ENV_LEN];
++  char* p_envp[VSF_EXTCMD_MAX_ENVP];
 +  int status;
 +  str_empty(&s_name_str);
 +  str_empty(&s_args_str);
@@ -220,7 +241,10 @@ diff -Naur orig/extcmd.c new/extcmd.c
 +    priv_sock_send_str(p_sess->parent_fd, &s_out_str);
 +    return;
 +  }
-+  status = extcmd_exec(str_getbuf(&s_path_str), p_argv, &s_out_str);
++  extcmd_build_envp(p_sess, local_env_buf, sizeof(local_env_buf),
++                    remote_env_buf, sizeof(remote_env_buf),
++                    p_envp, sizeof(p_envp) / sizeof(p_envp[0]));
++  status = extcmd_exec(str_getbuf(&s_path_str), p_argv, p_envp, &s_out_str);
 +  priv_sock_send_result(p_sess->parent_fd, PRIV_SOCK_RESULT_OK);
 +  priv_sock_send_int(p_sess->parent_fd, status);
 +  priv_sock_send_str(p_sess->parent_fd, &s_out_str);
@@ -412,7 +436,8 @@ diff -Naur orig/extcmd.c new/extcmd.c
 +}
 +
 +static int
-+extcmd_exec(const char* p_path, char** p_argv, struct mystr* p_out_str)
++extcmd_exec(const char* p_path, char** p_argv, char** p_envp,
++            struct mystr* p_out_str)
 +{
 +  int pipefd[2];
 +  int pid;
@@ -441,7 +466,7 @@ diff -Naur orig/extcmd.c new/extcmd.c
 +  if (pid == 0)
 +  {
 +    (void) close(pipefd[0]);
-+    extcmd_child(pipefd[1], p_path, p_argv);
++    extcmd_child(pipefd[1], p_path, p_argv, p_envp);
 +    /* NOTREACHED */
 +  }
 +  (void) close(pipefd[1]);
@@ -480,16 +505,8 @@ diff -Naur orig/extcmd.c new/extcmd.c
 +}
 +
 +static void
-+extcmd_child(int write_fd, const char* p_path, char** p_argv)
++extcmd_child(int write_fd, const char* p_path, char** p_argv, char** p_envp)
 +{
-+  static char* s_envp[] =
-+  {
-+    (char*) "PATH=/usr/sbin:/usr/bin:/sbin:/bin",
-+    (char*) "HOME=/",
-+    (char*) "SHELL=/bin/sh",
-+    (char*) "IFS= \t\n",
-+    0
-+  };
 +  long open_max;
 +  long fd_i;
 +  int devnull;
@@ -534,8 +551,64 @@ diff -Naur orig/extcmd.c new/extcmd.c
 +   * pipe on to something else.
 +   */
 +  (void) alarm(VSF_EXTCMD_TIMEOUT_SECS);
-+  (void) execve(p_path, p_argv, s_envp);
++  (void) execve(p_path, p_argv, p_envp);
 +  _exit(127);
++}
++
++/* Writes "NAME=value" into p_buf. Returns 0 if there is no value or it does
++ * not fit, in which case the variable is simply not REDACTED_PUBLIC_EXPORTed.
++ */
++static int
++extcmd_set_env(char* p_buf, unsigned int buf_len, const char* p_name,
++               const char* p_value)
++{
++  unsigned int name_len;
++  unsigned int value_len;
++  if (p_value == 0)
++  {
++    return 0;
++  }
++  name_len = vsf_sysutil_strlen(p_name);
++  value_len = vsf_sysutil_strlen(p_value);
++  if (name_len + value_len + 2 > buf_len)
++  {
++    return 0;
++  }
++  vsf_sysutil_memcpy(p_buf, p_name, name_len);
++  p_buf[name_len] = '=';
++  vsf_sysutil_memcpy(p_buf + name_len + 1, p_value, value_len);
++  p_buf[name_len + 1 + value_len] = '\0';
++  return 1;
++}
++
++/* Handlers get a fixed environment plus the two ends of the control
++ * connection. FTPCMD_LOCAL_ADDR is what lets a handler refuse to disturb the
++ * interface that is carrying the session it was invoked from.
++ */
++static void
++extcmd_build_envp(const struct vsf_session* p_sess,
++                  char* p_local_buf, unsigned int local_len,
++                  char* p_remote_buf, unsigned int remote_len,
++                  char** p_envp, unsigned int envp_len)
++{
++  unsigned int n = 0;
++  p_envp[n++] = (char*) "PATH=/usr/sbin:/usr/bin:/sbin:/bin";
++  p_envp[n++] = (char*) "HOME=/";
++  p_envp[n++] = (char*) "SHELL=/bin/sh";
++  p_envp[n++] = (char*) "IFS= \t\n";
++  if (n + 1 < envp_len && p_sess->p_local_addr != 0 &&
++      extcmd_set_env(p_local_buf, local_len, "FTPCMD_LOCAL_ADDR",
++                     vsf_sysutil_inet_ntop(p_sess->p_local_addr)))
++  {
++    p_envp[n++] = p_local_buf;
++  }
++  if (n + 1 < envp_len && p_sess->p_remote_addr != 0 &&
++      extcmd_set_env(p_remote_buf, remote_len, "FTPCMD_REMOTE_ADDR",
++                     vsf_sysutil_inet_ntop(p_sess->p_remote_addr)))
++  {
++    p_envp[n++] = p_remote_buf;
++  }
++  p_envp[n] = 0;
 +}
 +
 +static void
