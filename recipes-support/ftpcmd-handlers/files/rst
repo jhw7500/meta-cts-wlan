@@ -3,6 +3,15 @@
 #
 # Run by vsftpd's privileged parent, as root, with cwd / and a fixed PATH.
 # Takes no arguments.
+#
+# IMPORTANT - why this does not detach:
+# vsftpd runs each connection inside a private PID namespace (its "isolate"
+# feature, on by default).  When the FTP session ends, the kernel SIGKILLs
+# everything still living in that namespace, so a handler cannot background
+# work and return -- a detached "( sleep 2; /sbin/reboot ) &" is killed while
+# it is still sleeping and the reboot never happens.  Hand the job to systemd
+# instead: it is PID 1 outside the namespace, so once the job is enqueued it
+# owns it, and this process going away changes nothing.
 set -u
 
 if [ "$#" -ne 0 ]; then
@@ -10,11 +19,12 @@ if [ "$#" -ne 0 ]; then
     exit 2
 fi
 
-echo "reboot scheduled"
+# --no-block so the handler returns at once and vsftpd can flush its reply to
+# the client while systemd starts tearing the system down.
+if systemctl --no-block reboot; then
+    echo "reboot requested"
+    exit 0
+fi
 
-# Detach, so vsftpd can flush the 200 reply to the client before the board
-# goes down.  stdout/stderr are redirected away from the reply pipe so that
-# vsftpd sees end-of-output immediately.
-( sleep 2; /sbin/reboot ) >/dev/null 2>&1 &
-
-exit 0
+echo "failed to request reboot"
+exit 1

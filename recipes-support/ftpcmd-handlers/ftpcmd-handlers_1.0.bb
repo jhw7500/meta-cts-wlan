@@ -4,7 +4,11 @@ FTP verb vsftpd does not implement itself. The verb is lowercased and looked \
 up by that name in FTPCMD_DIR, so a client sending rst runs the rst handler \
 and a client sending ifcup eth0 runs the ifcup handler with argv[1] set to \
 eth0. Handlers run as root and outside the session chroot() jail, so they \
-must validate their own arguments."
+must validate their own arguments. They also run inside vsftpd's private PID \
+namespace, which the kernel tears down when the FTP session ends, so a \
+handler must do its work synchronously - backgrounded work is SIGKILLed \
+before it runs. Work that has to outlive the session belongs to systemd (see \
+the rst handler)."
 
 LICENSE = "CLOSED"
 
