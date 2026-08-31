@@ -1,16 +1,17 @@
 #!/bin/sh
-# Bring a network interface up.  Reached over FTP as: quote ifcup eth0
+# Bring a network interface up.  Reached over FTP as: quote ifcup [interface]
+#
+# With no argument it acts on mlan0.
 #
 # Run by vsftpd's privileged parent, as root, with cwd / and a fixed PATH.
 # vsftpd already restricts arguments to a narrow character set, but the check
 # below is what actually decides which interfaces may be touched, so keep it.
 set -u
 
-IFACE="${1:-}"
+IFACE="${1:-mlan0}"
 
 case "$IFACE" in
-    '')                     echo "usage: ifcup <interface>"; exit 2 ;;
-    *[!A-Za-z0-9._-]*)      echo "invalid interface name: $IFACE"; exit 2 ;;
+    *[!A-Za-z0-9._-]*)  echo "invalid interface name: $IFACE"; exit 2 ;;
 esac
 
 if [ ! -e "/sys/class/net/$IFACE" ]; then
@@ -18,6 +19,8 @@ if [ ! -e "/sys/class/net/$IFACE" ]; then
     exit 2
 fi
 
+# No guard here: bringing up the interface that carries this session is a
+# no-op, and bringing up a different one is how you recover from ifcdown.
 if ! ip link set "$IFACE" up; then
     echo "failed to bring up $IFACE"
     exit 1

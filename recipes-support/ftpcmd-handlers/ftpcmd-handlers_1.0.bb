@@ -8,7 +8,10 @@ must validate their own arguments. They also run inside vsftpd's private PID \
 namespace, which the kernel tears down when the FTP session ends, so a \
 handler must do its work synchronously - backgrounded work is SIGKILLed \
 before it runs. Work that has to outlive the session belongs to systemd (see \
-the rst handler)."
+the rst handler). vsftpd REDACTED_PUBLIC_EXPORTes FTPCMD_LOCAL_ADDR and FTPCMD_REMOTE_ADDR so a \
+handler can tell which interface is carrying the session; ifcdown uses that to \
+refuse to cut its own control connection. ifcup and ifcdown default to mlan0 \
+when no interface is given."
 
 LICENSE = "CLOSED"
 
