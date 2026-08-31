@@ -1,0 +1,6 @@
+# OMC 툴 세션 상태 (빌드 산출물 아님)
+.omc/
+
+# wlan-proc deb — 로컬 빌드 전용, 저장소에 커밋하지 않는다.
+# (이미 추적 중인 0.0.x~0.1.2는 gitignore 영향을 받지 않고 그대로 남는다)
+recipes-rootfs/cts-rootfs/files/deb/wlan-proc-*.deb
