@@ -1,6 +1,6 @@
 
 ROOTFS_POSTPROCESS_COMMAND += "enable_usb_getty;"
-
+SYSTEMD_DEFAULT_TARGET = "multi-user.target"
 enable_usb_getty () {
     ln -sf /lib/systemd/system/serial-getty@.service \
        ${IMAGE_ROOTFS}/etc/systemd/system/getty.target.wants/serial-getty@ttyGS0.service
@@ -9,9 +9,13 @@ enable_usb_getty () {
 EXTRA_KERNEL_ARGS += "console=ttyGS0,115200"
 PACKAGECONFIG:append:pn-net-snmp = " agent "
 
+IMAGE_INSTALL:remove = "packagegroup-fsl-gstreamer1.0 packagegroup-fsl-gstreamer1.0-full"
+
 IMAGE_INSTALL:append = " systemd-serialgetty"
 IMAGE_INSTALL:append = " net-snmp-server-snmpd"
 IMAGE_INSTALL:append = " net-snmp-server"
+IMAGE_INSTALL:append = " iproute2-tc"
+IMAGE_INSTALL:append = " iproute2-ss"
 #IMAGE_INSTALL += "firmware-imx"
 IMAGE_INSTALL:remove = "sysklogd"
 PACKAGE_EXCLUDE = "sysklogd"
@@ -80,7 +84,7 @@ CORE_IMAGE_EXTRA_INSTALL += "tzdata"
 CORE_IMAGE_EXTRA_INSTALL += "logwatch"
 CORE_IMAGE_EXTRA_INSTALL += "watchdog"
 CORE_IMAGE_EXTRA_INSTALL += "watchdog-config"
-CORE_IMAGE_EXTRA_INSTALL += "sysdig"
+#CORE_IMAGE_EXTRA_INSTALL += "sysdig"    # llvm-objcopy 빌드 에러
 CORE_IMAGE_EXTRA_INSTALL += "sysfsutils"
 #CORE_IMAGE_EXTRA_INSTALL += "sysprof"
 CORE_IMAGE_EXTRA_INSTALL += "sysstat"
@@ -94,9 +98,9 @@ CORE_IMAGE_EXTRA_INSTALL += "hostapd"
 CORE_IMAGE_EXTRA_INSTALL += "dos2unix"
 CORE_IMAGE_EXTRA_INSTALL += "nftables"
 CORE_IMAGE_EXTRA_INSTALL += "libnftnl"
-CORE_IMAGE_EXTRA_INSTALL += "bpftrace"
-CORE_IMAGE_EXTRA_INSTALL += "bpftool"
-CORE_IMAGE_EXTRA_INSTALL += "pahole"
+#CORE_IMAGE_EXTRA_INSTALL += "bpftrace"  # llvm-objcopy 빌드 에러
+#CORE_IMAGE_EXTRA_INSTALL += "bpftool"   # bpftrace 의존
+#CORE_IMAGE_EXTRA_INSTALL += "pahole"    # bpftrace 의존
 CORE_IMAGE_EXTRA_INSTALL += "audit"
 CORE_IMAGE_EXTRA_INSTALL += "inotify-tools"
 CORE_IMAGE_EXTRA_INSTALL += "libpcap libpcap-dev"
@@ -128,12 +132,13 @@ CORE_IMAGE_EXTRA_INSTALL += " \
 CORE_IMAGE_EXTRA_INSTALL += "cts-rootfs"
 CORE_IMAGE_EXTRA_INSTALL += "wlan-proc"
 CORE_IMAGE_EXTRA_INSTALL += "systemd-preset"
+CORE_IMAGE_EXTRA_INSTALL += "factory-reset-listener"
 
 CORE_IMAGE_EXTRA_INSTALL += "net-persistent-mac"
 CORE_IMAGE_EXTRA_INSTALL += "net-snmp"
 CORE_IMAGE_EXTRA_INSTALL += "netcat"
 CORE_IMAGE_EXTRA_INSTALL += "netcf"
-CORE_IMAGE_EXTRA_INSTALL += "netdata"
+#CORE_IMAGE_EXTRA_INSTALL += "netdata"
 CORE_IMAGE_EXTRA_INSTALL += "netns"
 CORE_IMAGE_EXTRA_INSTALL += "netperf"
 CORE_IMAGE_EXTRA_INSTALL += "netsniff-ng"
@@ -171,49 +176,50 @@ CORE_IMAGE_EXTRA_INSTALL += "libpcre2"
 #CORE_IMAGE_EXTRA_INSTALL += "packagegroup-meta-networking"
 #CORE_IMAGE_EXTRA_INSTALL += "packagegroup-fsl-network"
 
-CORE_IMAGE_EXTRA_INSTALL += "packagegroup-meta-webserver"
-CORE_IMAGE_EXTRA_INSTALL += "webmin-module-status"
-CORE_IMAGE_EXTRA_INSTALL += "webmin-module-smart-status"
-CORE_IMAGE_EXTRA_INSTALL += "webmin-module-system-status"
-CORE_IMAGE_EXTRA_INSTALL += "webmin-module-software"
-CORE_IMAGE_EXTRA_INSTALL += "webmin-module-sshd"
-CORE_IMAGE_EXTRA_INSTALL += "webmin-module-tcpwrappers"
-CORE_IMAGE_EXTRA_INSTALL += "webmin-module-webminlog"
-CORE_IMAGE_EXTRA_INSTALL += "webmin-module-logrotate"
-CORE_IMAGE_EXTRA_INSTALL += "webmin-module-syslog"
-CORE_IMAGE_EXTRA_INSTALL += "webmin-module-acl"
-CORE_IMAGE_EXTRA_INSTALL += "webmin-module-filemin"
-CORE_IMAGE_EXTRA_INSTALL += "webmin-module-net"
-CORE_IMAGE_EXTRA_INSTALL += "webmin-module-package-updates"
-CORE_IMAGE_EXTRA_INSTALL += "webmin-module-shell"
-CORE_IMAGE_EXTRA_INSTALL += "webmin-module-syslog"
-CORE_IMAGE_EXTRA_INSTALL += "webmin-module-time"
-CORE_IMAGE_EXTRA_INSTALL += "webmin-module-xinetd"
-CORE_IMAGE_EXTRA_INSTALL += "webmin-module-inetd"
-CORE_IMAGE_EXTRA_INSTALL += "webmin-module-init"
-CORE_IMAGE_EXTRA_INSTALL += "webmin-module-inittab"
-CORE_IMAGE_EXTRA_INSTALL += "webmin-module-backup-config"
-CORE_IMAGE_EXTRA_INSTALL += "webmin-module-cron"
-CORE_IMAGE_EXTRA_INSTALL += "webmin-module-mount"
-CORE_IMAGE_EXTRA_INSTALL += "webmin-module-samba"
-CORE_IMAGE_EXTRA_INSTALL += "webmin-module-tunnel"
-CORE_IMAGE_EXTRA_INSTALL += "webmin-module-bandwidth"
-CORE_IMAGE_EXTRA_INSTALL += "webmin-module-mon"
-CORE_IMAGE_EXTRA_INSTALL += "webmin-module-updown"
-CORE_IMAGE_EXTRA_INSTALL += "webmin-module-custom"
-CORE_IMAGE_EXTRA_INSTALL += "webmin-module-usermin"
-CORE_IMAGE_EXTRA_INSTALL += "webmin-module-man"
-CORE_IMAGE_EXTRA_INSTALL += "webmin-module-webmin"
-CORE_IMAGE_EXTRA_INSTALL += "webmin-module-REDACTED_PUBLIC_EXPORTwd"
-CORE_IMAGE_EXTRA_INSTALL += "webmin-module-change-user"
-CORE_IMAGE_EXTRA_INSTALL += "webmin-module-webmincron"
-CORE_IMAGE_EXTRA_INSTALL += "webmin-theme-authentic-theme"
-CORE_IMAGE_EXTRA_INSTALL += "webmin-theme-blue-theme"
-CORE_IMAGE_EXTRA_INSTALL += "webmin-theme-gray-theme"
-CORE_IMAGE_EXTRA_INSTALL += "webmin-dbg"
-CORE_IMAGE_EXTRA_INSTALL += "webmin-dev"
+#CORE_IMAGE_EXTRA_INSTALL += "packagegroup-meta-webserver"
+#CORE_IMAGE_EXTRA_INSTALL += "webmin-module-status"
+#CORE_IMAGE_EXTRA_INSTALL += "webmin-module-smart-status"
+#CORE_IMAGE_EXTRA_INSTALL += "webmin-module-system-status"
+#CORE_IMAGE_EXTRA_INSTALL += "webmin-module-software"
+#CORE_IMAGE_EXTRA_INSTALL += "webmin-module-sshd"
+#CORE_IMAGE_EXTRA_INSTALL += "webmin-module-tcpwrappers"
+#CORE_IMAGE_EXTRA_INSTALL += "webmin-module-webminlog"
+#CORE_IMAGE_EXTRA_INSTALL += "webmin-module-logrotate"
+#CORE_IMAGE_EXTRA_INSTALL += "webmin-module-syslog"
+#CORE_IMAGE_EXTRA_INSTALL += "webmin-module-acl"
+#CORE_IMAGE_EXTRA_INSTALL += "webmin-module-filemin"
+#CORE_IMAGE_EXTRA_INSTALL += "webmin-module-net"
+#CORE_IMAGE_EXTRA_INSTALL += "webmin-module-package-updates"
+#CORE_IMAGE_EXTRA_INSTALL += "webmin-module-shell"
+#CORE_IMAGE_EXTRA_INSTALL += "webmin-module-syslog"
+#CORE_IMAGE_EXTRA_INSTALL += "webmin-module-time"
+#CORE_IMAGE_EXTRA_INSTALL += "webmin-module-xinetd"
+#CORE_IMAGE_EXTRA_INSTALL += "webmin-module-inetd"
+#CORE_IMAGE_EXTRA_INSTALL += "webmin-module-init"
+#CORE_IMAGE_EXTRA_INSTALL += "webmin-module-inittab"
+#CORE_IMAGE_EXTRA_INSTALL += "webmin-module-backup-config"
+#CORE_IMAGE_EXTRA_INSTALL += "webmin-module-cron"
+#CORE_IMAGE_EXTRA_INSTALL += "webmin-module-mount"
+#CORE_IMAGE_EXTRA_INSTALL += "webmin-module-samba"
+#CORE_IMAGE_EXTRA_INSTALL += "webmin-module-tunnel"
+#CORE_IMAGE_EXTRA_INSTALL += "webmin-module-bandwidth"
+#CORE_IMAGE_EXTRA_INSTALL += "webmin-module-mon"
+#CORE_IMAGE_EXTRA_INSTALL += "webmin-module-updown"
+#CORE_IMAGE_EXTRA_INSTALL += "webmin-module-custom"
+#CORE_IMAGE_EXTRA_INSTALL += "webmin-module-usermin"
+#CORE_IMAGE_EXTRA_INSTALL += "webmin-module-man"
+#CORE_IMAGE_EXTRA_INSTALL += "webmin-module-webmin"
+#CORE_IMAGE_EXTRA_INSTALL += "webmin-module-REDACTED_PUBLIC_EXPORTwd"
+#CORE_IMAGE_EXTRA_INSTALL += "webmin-module-change-user"
+#CORE_IMAGE_EXTRA_INSTALL += "webmin-module-webmincron"
+#CORE_IMAGE_EXTRA_INSTALL += "webmin-theme-authentic-theme"
+#CORE_IMAGE_EXTRA_INSTALL += "webmin-theme-blue-theme"
+#CORE_IMAGE_EXTRA_INSTALL += "webmin-theme-gray-theme"
+#CORE_IMAGE_EXTRA_INSTALL += "webmin-dbg"
+#CORE_IMAGE_EXTRA_INSTALL += "webmin-dev"
 
-CORE_IMAGE_EXTRA_INSTALL += "lib-perl"
+#CORE_IMAGE_EXTRA_INSTALL += "lib-perl"
+CORE_IMAGE_EXTRA_INSTALL += "perl"
 CORE_IMAGE_EXTRA_INSTALL += "perl-module-b"
 CORE_IMAGE_EXTRA_INSTALL += "perl-module-base"
 CORE_IMAGE_EXTRA_INSTALL += "perl-module-bytes"
@@ -245,10 +251,19 @@ CORE_IMAGE_EXTRA_INSTALL += "perl-module-time-piece"
 CORE_IMAGE_EXTRA_INSTALL += "perl-module-time-seconds"
 CORE_IMAGE_EXTRA_INSTALL += "perl-module-perlio"
 
-DEMO_FEATURES += "web-ui"
+CORE_IMAGE_EXTRA_INSTALL += "sshREDACTED_PUBLIC_EXPORT"
+CORE_IMAGE_EXTRA_INSTALL += "mdio-netlink"
+CORE_IMAGE_EXTRA_INSTALL += "mdio-tools"
+CORE_IMAGE_EXTRA_INSTALL += "devmem2"
+CORE_IMAGE_EXTRA_INSTALL += "phytool"
+CORE_IMAGE_EXTRA_INSTALL += "trace-cmd"
+CORE_IMAGE_EXTRA_INSTALL += "rt-tests"
+CORE_IMAGE_EXTRA_INSTALL += "nginx"
+#DEMO_FEATURES += "web-ui"
 
 #IMAGE_INSTALL:remove = "spidev-test"
-TOOLCHAIN_HOST_TASK:append = "nativesdk-glibc"
+TOOLCHAIN_HOST_TASK:append = " nativesdk-glibc"
+
 
 # 오프라인 preset 집행을 위한 래퍼 준비
 do_rootfs[depends] += "systemd-systemctl-native:do_populate_sysroot"
@@ -270,5 +285,22 @@ apply_systemd_presets() {
         else
             bbwarn "apply_systemd_presets: helper not found at $helper"
         fi
+    fi
+}
+
+# ── SysV init.d 잔재 제거 (systemd-sysv-generator 경고 억제) ──
+ROOTFS_POSTPROCESS_COMMAND:append = " ; cleanup_sysv_initscripts "
+
+cleanup_sysv_initscripts() {
+    INITD="${IMAGE_ROOTFS}/etc/init.d"
+    if [ -d "$INITD" ]; then
+        for f in \
+            save-rtc.sh umountnfs.sh umountfs sendsigs halt reboot single rc.local \
+            ippoold bind sshd ifplugd netperf redis-server ipvsadm \
+            net-persistent-mac samba samba.disabled \
+        ; do
+            rm -f "$INITD/$f"
+        done
+        rmdir "$INITD" 2>/dev/null || true
     fi
 }
