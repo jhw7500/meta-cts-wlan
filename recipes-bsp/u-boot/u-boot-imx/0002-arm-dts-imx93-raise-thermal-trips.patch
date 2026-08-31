@@ -1,0 +1,34 @@
+From: hwjo <hwjo@cantops.biz>
+Subject: [PATCH] arm: dts: imx93: raise CPU thermal trip points
+
+Raise the CPU thermal trip points to match the kernel side
+(0003-arm64-dts-imx93-raise-thermal-trips.patch in the linux-imx
+bbappend of this layer):
+
+  cpu-alert: 80000 -> 100000
+  cpu-crit:  90000 -> 115000
+
+Only valid for the industrial-grade part used on this board.
+
+Upstream-Status: Inappropriate [product specific]
+---
+diff --git a/arch/arm/dts/imx93.dtsi b/arch/arm/dts/imx93.dtsi
+index 2e521682e2e..98fdfa5f089 100644
+--- a/arch/arm/dts/imx93.dtsi
++++ b/arch/arm/dts/imx93.dtsi
+@@ -151,13 +151,13 @@
+ 
+ 			trips {
+ 				cpu_alert: cpu-alert {
+-					temperature = <80000>;
++					temperature = <100000>;
+ 					hysteresis = <2000>;
+ 					type = "REDACTED_PUBLIC_EXPORTive";
+ 				};
+ 
+ 				cpu_crit: cpu-crit {
+-					temperature = <90000>;
++					temperature = <115000>;
+ 					hysteresis = <2000>;
+ 					type = "critical";
+ 				};

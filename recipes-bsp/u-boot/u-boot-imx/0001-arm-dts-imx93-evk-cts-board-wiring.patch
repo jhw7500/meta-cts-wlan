@@ -1,0 +1,150 @@
+From: hwjo <hwjo@cantops.biz>
+Subject: [PATCH] arm: dts: imx93-11x11-evk: CTS-WLAN board wiring
+
+CTS-WLAN board wiring on top of the i.MX93 11x11 EVK board files.
+
+ - imx93-11x11-evk.dts: ethphy1 moves from MDIO address 1 to 0, &fec is
+   disabled (the board uses eqos only), the ptn5110 Type-C controller is
+   disabled together with its endpoint, and &usbotg1 becomes a plain
+   peripheral port (dr_mode = "peripheral", no usb-role-switch, no
+   dr_sw port) since there is no Type-C role switching on this board.
+   Also fixes the indentation of the dsi_host node.
+ - imx93-11x11-evk-u-boot.dtsi: drop the fec phy-reset-* properties and
+   move the ethphy1 reset line from pcal6524 15 to gpio4 26 with shorter
+   assert/deassert timings; disable &usbotg1.
+ - imx93-11x11-evk-pmic-pf0900-u-boot.dtsi: same &usbotg1 change.
+ - imx93_11x11_evk_defconfig: CONFIG_ETHPRIME "eth1" -> "eth0", matching
+   &fec being disabled so eqos is the only interface.
+
+Upstream-Status: Inappropriate [product specific]
+---
+diff --git a/arch/arm/dts/imx93-11x11-evk-pmic-pf0900-u-boot.dtsi b/arch/arm/dts/imx93-11x11-evk-pmic-pf0900-u-boot.dtsi
+index 49dec5f7133..9ca8d4c72ea 100644
+--- a/arch/arm/dts/imx93-11x11-evk-pmic-pf0900-u-boot.dtsi
++++ b/arch/arm/dts/imx93-11x11-evk-pmic-pf0900-u-boot.dtsi
+@@ -158,8 +158,7 @@
+ };
+ 
+ &usbotg1 {
+-	status = "okay";
+-	extcon = <&ptn5110>;
++	status = "disabled";
+ };
+ 
+ &usbotg2 {
+diff --git a/arch/arm/dts/imx93-11x11-evk-u-boot.dtsi b/arch/arm/dts/imx93-11x11-evk-u-boot.dtsi
+index d85e6d69b41..a14f9d16432 100644
+--- a/arch/arm/dts/imx93-11x11-evk-u-boot.dtsi
++++ b/arch/arm/dts/imx93-11x11-evk-u-boot.dtsi
+@@ -146,20 +146,19 @@
+ };
+ 
+ &fec {
+-	phy-reset-gpios = <&pcal6524 16 GPIO_ACTIVE_LOW>;
+-	phy-reset-duration = <15>;
+-	phy-reset-post-delay = <100>;
++	/delete-property/ phy-reset-gpios;
++	/delete-property/ phy-reset-duration;
++	/delete-property/ phy-reset-post-delay;
+ };
+ 
+ &ethphy1 {
+-	reset-gpios = <&pcal6524 15 GPIO_ACTIVE_LOW>;
+-	reset-assert-us = <15000>;
+-	reset-deassert-us = <100000>;
++	reset-gpios = <&gpio4 26 GPIO_ACTIVE_LOW>;
++	reset-assert-us = <10000>;
++	reset-deassert-us = <80000>;
+ };
+ 
+ &usbotg1 {
+-	status = "okay";
+-	extcon = <&ptn5110>;
++	status = "disabled";
+ };
+ 
+ &usbotg2 {
+diff --git a/arch/arm/dts/imx93-11x11-evk.dts b/arch/arm/dts/imx93-11x11-evk.dts
+index 936d4de12d6..4f855240c3e 100644
+--- a/arch/arm/dts/imx93-11x11-evk.dts
++++ b/arch/arm/dts/imx93-11x11-evk.dts
+@@ -76,7 +76,7 @@
+ 		reset-gpios = <&pcal6524 20 GPIO_ACTIVE_LOW>;
+ 	};
+ 
+-dsi_host: dsi-host {
++	dsi_host: dsi-host {
+ 		compatible = "synopsys,dw-mipi-dsi";
+ 		status = "okay";
+ 	};
+@@ -136,9 +136,9 @@ dsi_host: dsi-host {
+ 		#size-cells = <0>;
+ 		clock-frequency = <5000000>;
+ 
+-		ethphy1: ethernet-phy@1 {
++		ethphy1: ethernet-phy@0 {
+ 			compatible = "ethernet-phy-ieee802.3-c22";
+-			reg = <1>;
++			reg = <0>;
+ 			eee-broken-1000t;
+ 		};
+ 	};
+@@ -150,7 +150,7 @@ dsi_host: dsi-host {
+ 	phy-mode = "rgmii-id";
+ 	phy-handle = <&ethphy2>;
+ 	fsl,magic-packet;
+-	status = "okay";
++	status = "disabled";
+ 
+ 	mdio {
+ 		#address-cells = <1>;
+@@ -321,11 +321,11 @@ dsi_host: dsi-host {
+ 		reg = <0x50>;
+ 		interrupt-parent = <&pcal6524>;
+ 		interrupts = <1 IRQ_TYPE_EDGE_FALLING>;
+-		status = "okay";
++		status = "disabled";
+ 
+ 		port {
+ 			typec1_dr_sw: endpoint {
+-				remote-endpoint = <&usb1_drd_sw>;
++				//remote-endpoint = <&usb1_drd_sw>;
+ 			};
+ 		};
+ 
+@@ -378,21 +378,14 @@ dsi_host: dsi-host {
+ };
+ 
+ &usbotg1 {
+-	dr_mode = "otg";
++	dr_mode = "peripheral";
+ 	hnp-disable;
+ 	srp-disable;
+ 	adp-disable;
+-	usb-role-switch;
+ 	disable-over-current;
+ 	samsung,picophy-pre-emp-curr-control = <3>;
+ 	samsung,picophy-dc-vol-level-adjust = <7>;
+ 	status = "okay";
+-
+-	port {
+-		usb1_drd_sw: endpoint {
+-			remote-endpoint = <&typec1_dr_sw>;
+-		};
+-	};
+ };
+ 
+ &usbotg2 {
+diff --git a/configs/imx93_11x11_evk_defconfig b/configs/imx93_11x11_evk_defconfig
+index ece2fcf1a50..170a9265da1 100644
+--- a/configs/imx93_11x11_evk_defconfig
++++ b/configs/imx93_11x11_evk_defconfig
+@@ -87,7 +87,7 @@ CONFIG_ENV_IS_IN_MMC=y
+ CONFIG_SYS_RELOC_GD_ENV_ADDR=y
+ CONFIG_SYS_MMC_ENV_DEV=1
+ CONFIG_USE_ETHPRIME=y
+-CONFIG_ETHPRIME="eth1"
++CONFIG_ETHPRIME="eth0"
+ CONFIG_NET_RANDOM_ETHADDR=y
+ CONFIG_SPL_DM=y
+ CONFIG_SYSCON=y
