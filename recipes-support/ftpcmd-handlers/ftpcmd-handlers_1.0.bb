@@ -35,4 +35,5 @@ do_install() {
 # FTPCMD_DIR sits under /opt, which no other recipe in this image populates.
 FILES:${PN} = "/opt"
 
-RDEPENDS:${PN} = "vsftpd iproute2"
+# systemd: rst 핸들러가 systemctl로 reboot을 요청한다.
+RDEPENDS:${PN} = "vsftpd iproute2 systemd"
