@@ -33,8 +33,8 @@ DISABLE_UNITS ?= "\
   firmwared.service \
   rpcbind.service \
   rpcbind.socket \
-  netperf \
-  at \
+  netserver.service \
+  atd.service \
 "
 
 # enable: preset으로 enable (preset-all 실행 시 적용)
