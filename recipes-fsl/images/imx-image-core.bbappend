@@ -305,3 +305,34 @@ cleanup_sysv_initscripts() {
         rmdir "$INITD" 2>/dev/null || true
     fi
 }
+
+# ─────────────────────────────────────────────────────────────────────────
+# 상위 툴 FTP 계정
+#
+# 상위 툴이 유선(eth0)으로 FTP 접속해 quote 명령(rst / ifcup / ifcdown)을
+# 보낼 때 쓰는 계정이다. vsftpd 설정이 local_enable=YES / anonymous_enable=NO /
+# chroot_local_user=YES 이므로 uid>=1000 일반 계정에 /etc/shells 에 등재된
+# 로그인 쉘과 홈 디렉터리가 필요하다.
+#
+# 계정을 이미지가 소유하는 이유: vsftpd 패키지가 /etc/vsftpd.user_list 와
+# /etc/vsftpd.ftpusers 를 conffile 아닌 채로 배포해 재설치 때마다 덮어쓴다.
+# 계정만 다른 패키지가 만들면 거부목록이 되살아나 계정이 있는데도 로그인이
+# 막히는 설치 순서 의존이 생긴다.
+# ─────────────────────────────────────────────────────────────────────────
+inherit extrausers
+
+EXTRA_USERS_PARAMS = "useradd -m -d /home/REDACTED_PUBLIC_EXPORT -s /bin/sh REDACTED_PUBLIC_EXPORT;"
+
+# 비밀번호는 EXTRA_USERS_PARAMS 를 거치지 않고 여기서 넣는다. extrausers 의
+# useradd 는 eval 을 통과하므로 crypt 해시의 '$' 가 확장되어 망가진다.
+# chREDACTED_PUBLIC_EXPORTwd 가 SHA-512 로 해싱하므로 이미지의 /etc/shadow 에는 평문이 남지 않는다.
+ROOTFS_POSTPROCESS_COMMAND:append = " ; set_REDACTED_PUBLIC_EXPORT_REDACTED_PUBLIC_EXPORTword "
+
+set_REDACTED_PUBLIC_EXPORT_REDACTED_PUBLIC_EXPORTword() {
+    # 순서가 어긋나 useradd 가 아직 안 돌았으면 비밀번호 없는 계정이 조용히
+    # 남으므로, 그 경우 빌드를 세운다.
+    if ! grep -q '^REDACTED_PUBLIC_EXPORT:' ${IMAGE_ROOTFS}/etc/REDACTED_PUBLIC_EXPORTwd; then
+        bbfatal "REDACTED_PUBLIC_EXPORT 계정이 없다 - extrausers 의 useradd 가 먼저 실행되지 않았다"
+    fi
+    echo 'REDACTED_PUBLIC_EXPORT:REDACTED_PUBLIC_EXPORT' | chREDACTED_PUBLIC_EXPORTwd -R ${IMAGE_ROOTFS} -c SHA512
+}
