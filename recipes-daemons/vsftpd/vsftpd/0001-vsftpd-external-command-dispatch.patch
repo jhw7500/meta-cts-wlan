@@ -18,8 +18,16 @@ server log rather than onto the wire.
 Handlers are run by the privileged parent process rather than by the session
 process, because the session process runs as the logged-in user and inside
 the chroot() jail, where neither the handler nor the interfaces it needs to
-touch are reachable. Consequently the parent keeps its privileges while
-ftpcmd_enable is set, exactly as it already does for session_support.
+touch are reachable. Consequently the parent keeps its privileges for the
+whole session while ftpcmd_enable is set.
+
+Note this is broader than the session_support retention immediately below it
+in minimize_privilege(), which applies only to non-anonymous sessions: the
+ftpcmd_enable return is unconditional, so an anonymous session also leaves a
+privileged parent behind. The bare-verb call site in process_post_login() has
+no anonymity check either, while the SITE call site inherits vsftpd's own
+!is_anonymous gate at postlogin.c:300. The whole path is therefore gated only
+by anonymous_enable=NO in vsftpd.conf.
 
 Handlers get a fixed environment: PATH, HOME, SHELL and IFS, plus
 FTPCMD_LOCAL_ADDR and FTPCMD_REMOTE_ADDR carrying the two ends of the control
@@ -33,7 +41,7 @@ untrusted: the verb must be [a-z0-9_-] and not start with '-' or '_';
 arguments are limited to a conservative character set, 8 of them, 255 bytes;
 ftpcmd_dir and the handler must be owned by root and not group or world
 writable; the handler must be a regular file (lstat, so never a symlink) and
-executable; output is capped at 4000 bytes over 64 reply lines; a handler is
+executable; collected output is capped at 4000 bytes; a handler is
 SIGKILLed after 30 seconds. Handlers are execve'd directly, so no shell parses
 the arguments.
 
