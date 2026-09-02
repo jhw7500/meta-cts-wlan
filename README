@@ -75,6 +75,9 @@ III. git에 포함하지 않는 바이너리
   - 0.0.1 ~ 0.1.2 는 규칙 도입 이전에 커밋되어 지금도 추적된다. gitignore는
     이미 추적 중인 파일에는 영향을 주지 않는다.
   - deb/mfgtool.tar 는 계속 추적된다.
+  - vsftpd 의 quote 명령 핸들러(rst / ifcup / ifcdown)는 wlan-proc deb 가
+    /opt/ftpcmd/bin 에 설치한다. 이 저장소는 vsftpd 쪽(패치와 ftpcmd_dir
+    설정)만 소유하므로, 핸들러를 고치려면 wlan-proc 소스 저장소를 봐야 한다.
 
   지금 무엇이 필요한지는 주석이 아닌 SRC_URI 줄만 보면 된다.
 

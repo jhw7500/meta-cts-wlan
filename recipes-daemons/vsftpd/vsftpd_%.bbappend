@@ -14,7 +14,8 @@ do_install:append() {
     cat >> ${D}${sysconfdir}/vsftpd.conf <<VSFTPD_CONF_EOF
 
 # Unimplemented FTP verbs are looked up as same-named executables in
-# ftpcmd_dir and run as root. Handlers ship in the ftpcmd-handlers recipe.
+# ftpcmd_dir and run as root. Handlers ship in the wlan-proc deb, which
+# installs them into the same path this sets.
 ftpcmd_enable=YES
 ftpcmd_dir=${FTPCMD_DIR}
 
