@@ -54,7 +54,7 @@ Upstream-Status: Inappropriate [BSP specific]
 diff -Naur orig/extcmd.c new/extcmd.c
 --- orig/extcmd.c	1970-01-01 00:00:00.000000000 +0000
 +++ new/extcmd.c	2026-08-31 07:45:33.376006739 +0000
-@@ -0,0 +1,743 @@
+@@ -0,0 +1,753 @@
 +/*
 + * Part of Very Secure FTPd
 + * Licence: GPL v2
@@ -728,8 +728,18 @@ diff -Naur orig/extcmd.c new/extcmd.c
 +  unsigned int i;
 +  for (i = 0; i < len; ++i)
 +  {
-+    char the_char = p_buf[i];
-+    if (the_char != '\n' && (the_char < 0x20 || the_char >= 0x7f))
++    /* Strip C0 controls and DEL; leave bytes >= 0x80 alone, since they are
++     * UTF-8 sequence bytes and mangling them here would settle an encoding
++     * question that is not this layer's to settle. This does not by itself
++     * make a non-ASCII message readable in the log: vsf_log_line() puts
++     * every entry through str_replace_unprintable() (logging.c), vsftpd's
++     * own log injection defence, which turns those bytes into '?'. That
++     * defence is deliberately left alone. Explicitly unsigned because plain
++     * char is signed on some targets, which would drag these same bytes
++     * below 0x20 and strip them after all.
++     */
++    unsigned char the_char = (unsigned char) p_buf[i];
++    if (the_char != '\n' && (the_char < 0x20 || the_char == 0x7f))
 +    {
 +      p_buf[i] = '.';
 +    }
