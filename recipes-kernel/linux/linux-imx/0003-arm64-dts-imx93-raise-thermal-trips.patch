@@ -1,0 +1,36 @@
+From: hwjo <hwjo@cantops.biz>
+Subject: [PATCH] arm64: dts: imx93: raise CPU thermal trip points
+
+Raise the CPU thermal trip points so the REDACTED_PUBLIC_EXPORTive/critical thresholds do
+not throttle or shut the board down during sustained bridge traffic in
+a sealed enclosure.
+
+  cpu-alert: 80000 -> 100000
+  cpu-crit:  90000 -> 115000
+
+Note that this pushes the critical trip above the SoC commercial-grade
+junction limit; it is only valid for the industrial-grade part used on
+this board.
+
+Upstream-Status: Inappropriate [product specific]
+---
+diff --git a/arch/arm64/boot/dts/freescale/imx93.dtsi b/arch/arm64/boot/dts/freescale/imx93.dtsi
+index 044052b3decd..bd0fa5dbeb09 100644
+--- a/arch/arm64/boot/dts/freescale/imx93.dtsi
++++ b/arch/arm64/boot/dts/freescale/imx93.dtsi
+@@ -145,13 +145,13 @@ cpu-thermal {
+ 
+ 			trips {
+ 				cpu_alert: cpu-alert {
+-					temperature = <80000>;
++					temperature = <100000>;	//default:80000
+ 					hysteresis = <2000>;
+ 					type = "REDACTED_PUBLIC_EXPORTive";
+ 				};
+ 
+ 				cpu_crit: cpu-crit {
+-					temperature = <90000>;
++					temperature = <115000>;	//default:90000
+ 					hysteresis = <2000>;
+ 					type = "critical";
+ 				};

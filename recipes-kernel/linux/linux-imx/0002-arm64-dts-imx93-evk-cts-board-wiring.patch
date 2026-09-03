@@ -1,0 +1,886 @@
+From: hwjo <hwjo@cantops.biz>
+Subject: [PATCH] arm64: dts: imx93-11x11-evk: CTS-WLAN board wiring
+
+CTS-WLAN board wiring applied on top of the NXP i.MX93 11x11 EVK device
+tree. This is the device tree the image actually deploys: the machine
+conf sets KERNEL_DEVICETREE_BASENAME = "imx93-11x11-evk" and this layer
+does not override KERNEL_DEVICETREE.
+
+Touched node groups: regulators, sound-wm8962 / sound-bt-sco / sai1 /
+sai3 / micfil / xcvr, flexcan2, eqos and fec (including ethernet-phy
+nodes), lpi2c1 and lpi2c2 (adv7535 HDMI, pcal6524, pcf2131 RTC, ptn5110
+TCPC, ap1302 camera), lpuart1 console, media_blk_ctrl, usdhc2 and
+usdhc3, and the corresponding pinctrl groups.
+
+Upstream-Status: Inappropriate [product specific]
+---
+diff --git a/arch/arm64/boot/dts/freescale/imx93-11x11-evk.dts b/arch/arm64/boot/dts/freescale/imx93-11x11-evk.dts
+index 09c4f189b543..d2aa1a314c03 100644
+--- a/arch/arm64/boot/dts/freescale/imx93-11x11-evk.dts
++++ b/arch/arm64/boot/dts/freescale/imx93-11x11-evk.dts
+@@ -6,6 +6,7 @@
+ /dts-v1/;
+ 
+ #include <dt-bindings/usb/pd.h>
++#include <dt-bindings/leds/common.h>
+ #include "imx93.dtsi"
+ 
+ &ele_fw2 {
+@@ -84,6 +85,97 @@ ethosu {
+ 		power-domains = <&mlmix>;
+ 	};
+ 
++	/* GPIO LEDs */
++	leds {
++		compatible = "gpio-leds";
++		pinctrl-names = "default";
++		pinctrl-0 = <&pinctrl_gpio_led>;
++
++		status {
++			label = "status";
++			gpios = <&gpio2 29 GPIO_ACTIVE_HIGH>;
++			linux,default-trigger = "heartbeat";
++			function = LED_FUNCTION_STATUS;
++			default-state = "on";
++		};
++
++		wlan-led {
++			label = "wlan";
++			gpios = <&gpio2 27 GPIO_ACTIVE_HIGH>;
++			linux,default-trigger = "netdev";
++			function = LED_FUNCTION_WLAN;
++			default-state = "off";
++		};
++
++		lan-led {
++			label = "lan";
++			gpios = <&gpio2 28 GPIO_ACTIVE_HIGH>;
++			linux,default-trigger = "netdev";
++			function = LED_FUNCTION_LAN;
++			default-state = "off";
++		};
++	};
++
++	/* GPIO Switches (power/antenna control) */
++	switchs {
++		compatible = "gpio-leds";
++		pinctrl-names = "default";
++		pinctrl-0 = <&pinctrl_gpio_switch>;
++		//status = "disabled";
++
++		/* PMIC_nRST: 부팅 시 글리치로 PMIC 리셋 발생 — 제외 */
++		pmic {
++			label = "PMIC_nRST";
++			gpios = <&gpio2 12 GPIO_ACTIVE_LOW>;
++			default-state = "off";
++		};
++
++		rfreg {
++			label = "RFREG_nEN";
++			gpios = <&gpio2 23 GPIO_ACTIVE_LOW>;
++			default-state = "on";
++		};
++
++		sw_sel1 {
++			label = "SW_SEL1";
++			gpios = <&gpio2 16 GPIO_ACTIVE_HIGH>;
++			default-state = "off";
++		};
++
++		sw_sel2 {
++			label = "SW_SEL2";
++			gpios = <&gpio2 17 GPIO_ACTIVE_HIGH>;
++			default-state = "on";
++		};
++	};
++
++	/* Disabled: reset_button (cts,longpress-button) now owns GPIO2_IO13 */
++	gpio_keys {
++		compatible = "gpio-keys";
++		pinctrl-names = "default";
++		pinctrl-0 = <&pinctrl_gpio_input>;
++		status = "disabled";
++
++		gpio13_key {
++			label = "gpio13-key";
++			linux,code = <KEY_PROG1>;
++			gpios = <&gpio2 13 GPIO_ACTIVE_LOW>;
++			debounce-interval = <10>;
++		};
++	};
++
++	reset_button: reset-button {
++		compatible = "cts,longpress-button";
++		pinctrl-names = "default";
++		pinctrl-0 = <&pinctrl_reset_button>;
++		button-gpios = <&gpio2 13 GPIO_ACTIVE_LOW>;
++		reset-gpios  = <&gpio2 24 GPIO_ACTIVE_LOW>;
++		debounce-ms = <100>;
++		pulse-width-ms = <50>;
++		short-press-max-ms = <3000>;
++		long-press-ms = <10000>;
++	};
++
+ 	reg_can2_stby: regulator-can2-stby {
+ 		compatible = "regulator-fixed";
+ 		regulator-name = "can2-stby";
+@@ -91,6 +183,21 @@ reg_can2_stby: regulator-can2-stby {
+ 		regulator-max-microvolt = <3300000>;
+ 		gpio = <&adp5585gpio 5 GPIO_ACTIVE_LOW>;
+ 		enable-active-low;
++		status = "disabled";
++	};
++
++	reg_eth_phy_rst: regulator-eth-phy-rst {
++		compatible = "regulator-fixed";
++		regulator-name = "eth-phy-rst";
++		pinctrl-names = "default";
++		pinctrl-0 = <&pinctrl_enet_rst>;
++		regulator-min-microvolt = <3300000>;
++		regulator-max-microvolt = <3300000>;
++		gpio = <&gpio4 26 GPIO_ACTIVE_HIGH>;
++		enable-active-high;
++		regulator-boot-on;
++		regulator-always-on;
++		startup-delay-us = <150000>;
+ 	};
+ 
+ 	reg_vref_1v8: regulator-adc-vref {
+@@ -110,6 +217,7 @@ reg_usdhc2_vmmc: regulator-usdhc2 {
+ 		gpio = <&gpio3 7 GPIO_ACTIVE_HIGH>;
+ 		off-on-delay-us = <12000>;
+ 		enable-active-high;
++		status = "disabled";
+ 	};
+ 
+ 	reg_vdd_12v: regulator-vdd-12v {
+@@ -119,14 +227,19 @@ reg_vdd_12v: regulator-vdd-12v {
+ 		regulator-max-microvolt = <12000000>;
+ 		gpio = <&pcal6524 14 GPIO_ACTIVE_HIGH>;
+ 		enable-active-high;
++		status = "disabled";
+ 	};
+ 
+ 	reg_usdhc3_vmmc: regulator-usdhc3 {
+ 		compatible = "regulator-fixed";
+ 		regulator-name = "WLAN_EN";
++		pinctrl-names = "default";
++		pinctrl-0 = <&pinctrl_wlan_pwdn>;
+ 		regulator-min-microvolt = <3300000>;
+ 		regulator-max-microvolt = <3300000>;
+-		gpio = <&pcal6524 20 GPIO_ACTIVE_HIGH>;
++		//gpio = <&pcal6524 20 GPIO_ACTIVE_HIGH>;
++		gpio = <&gpio4 17 GPIO_ACTIVE_HIGH>;
++		enable-active-high;
+ 		/*
+ 		 * IW612 wifi chip needs more delay than other wifi chips to complete
+ 		 * the host interface initialization after power up, otherwise the
+@@ -134,12 +247,27 @@ reg_usdhc3_vmmc: regulator-usdhc3 {
+ 		 * the SDIO3.0 switch voltage.
+ 		 */
+ 		startup-delay-us = <20000>;
++	};
++
++	reg_wlan_dis: regulator-wlan-dis {
++		compatible = "regulator-fixed";
++		regulator-name = "WLAN_DIS";
++		pinctrl-names = "default";
++		pinctrl-0 = <&pinctrl_wlan_dis>;
++		regulator-min-microvolt = <3300000>;
++		regulator-max-microvolt = <3300000>;
++		gpio = <&gpio4 18 GPIO_ACTIVE_HIGH>;
+ 		enable-active-high;
++		regulator-boot-on;
++		regulator-always-on;
+ 	};
+ 
+ 	usdhc3_pwrseq: usdhc3_pwrseq {
+ 		compatible = "mmc-pwrseq-simple";
+-		reset-gpios = <&pcal6524 12 GPIO_ACTIVE_LOW>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&pinctrl_wlan_rst>;
++		reset-gpios = <&gpio4 19 GPIO_ACTIVE_LOW>;
++		//reset-gpios = <&pcal6524 12 GPIO_ACTIVE_LOW>;
+ 	};
+ 
+ 	reg_audio_pwr: regulator-audio-pwr {
+@@ -150,6 +278,7 @@ reg_audio_pwr: regulator-audio-pwr {
+ 		gpio = <&adp5585gpio 1 GPIO_ACTIVE_HIGH>;
+ 		enable-active-high;
+ 		regulator-always-on;
++		status = "disabled";
+ 	};
+ 
+ 	reg_dvdd_sel: regulator-dvdd_sel {
+@@ -158,6 +287,7 @@ reg_dvdd_sel: regulator-dvdd_sel {
+ 		gpio = <&adp5585gpio_isp 0 GPIO_ACTIVE_HIGH>;
+ 		enable-active-high;
+ 		startup-delay-us = <2000>;
++		status = "disabled";
+ 	};
+ 
+ 	reg_dvdd_1v2: regulator-dvdd {
+@@ -168,6 +298,7 @@ reg_dvdd_1v2: regulator-dvdd {
+ 		regulator-max-microvolt = <1200000>;
+ 		enable-active-high;
+ 		vin-supply = <&reg_dvdd_sel>;
++		status = "disabled";
+ 	};
+ 
+ 	reg_vdd_3v3: regulator-vdd {
+@@ -178,6 +309,7 @@ reg_vdd_3v3: regulator-vdd {
+ 		regulator-max-microvolt = <3300000>;
+ 		startup-delay-us = <4000>;
+ 		enable-active-high;
++		status = "disabled";
+ 	};
+ 
+ 	reg_vddio_1v8: regulator-vddo {
+@@ -189,6 +321,7 @@ reg_vddio_1v8: regulator-vddo {
+ 		startup-delay-us = <4000>;
+ 		enable-active-high;
+ 		vin-supply = <&reg_vdd_3v3>;
++		status = "disabled";
+ 	};
+ 
+ 	reg_vaa_sel: regulator-vaa_sel {
+@@ -196,6 +329,7 @@ reg_vaa_sel: regulator-vaa_sel {
+ 		regulator-name = "VAA_SEL";
+ 		gpio = <&adp5585gpio_isp 1 GPIO_ACTIVE_HIGH>;
+ 		enable-active-high;
++		status = "disabled";
+ 	};
+ 
+ 	reg_avdd_2v8: regulator-avdd {
+@@ -206,6 +340,7 @@ reg_avdd_2v8: regulator-avdd {
+ 		regulator-max-microvolt = <2800000>;
+ 		enable-active-high;
+ 		vin-supply = <&reg_vaa_sel>;
++		status = "disabled";
+ 	};
+ 
+ 	sound-wm8962 {
+@@ -214,6 +349,7 @@ sound-wm8962 {
+ 		audio-cpu = <&sai3>;
+ 		audio-codec = <&codec>;
+ 		hp-det-gpio = <&pcal6524 4 GPIO_ACTIVE_HIGH>;
++		status = "disabled";
+ 		audio-routing =
+ 			"Headphone Jack", "HPOUTL",
+ 			"Headphone Jack", "HPOUTR",
+@@ -227,6 +363,7 @@ sound-wm8962 {
+ 	sound-micfil {
+ 		compatible = "fsl,imx-audio-card";
+ 		model = "micfil-audio";
++		status = "disabled";
+ 		pri-dai-link {
+ 			link-name = "micfil hifi";
+ 			format = "i2s";
+@@ -248,6 +385,7 @@ sound-bt-sco {
+ 		simple-audio-card,bitclock-inversion;
+ 		simple-audio-card,frame-master = <&btcpu>;
+ 		simple-audio-card,bitclock-master = <&btcpu>;
++		status = "disabled";
+ 
+ 		btcpu: simple-audio-card,cpu {
+ 			sound-dai = <&sai1>;
+@@ -263,6 +401,7 @@ simple-audio-card,codec {
+ 	sound-xcvr {
+ 		compatible = "fsl,imx-audio-card";
+ 		model = "imx-audio-xcvr";
++		status = "disabled";
+ 		pri-dai-link {
+ 			link-name = "XCVR PCM";
+ 			cpu {
+@@ -281,7 +420,7 @@ &sai1 {
+ 	assigned-clock-parents = <&clk IMX93_CLK_AUDIO_PLL>;
+ 	assigned-clock-rates = <12288000>;
+ 	fsl,sai-mclk-direction-output;
+-	status = "okay";
++	status = "disabled";
+ };
+ 
+ &sai3 {
+@@ -292,7 +431,7 @@ &sai3 {
+ 	assigned-clock-parents = <&clk IMX93_CLK_AUDIO_PLL>;
+ 	assigned-clock-rates = <12288000>;
+ 	fsl,sai-mclk-direction-output;
+-	status = "okay";
++	status = "disabled";
+ };
+ 
+ &micfil {
+@@ -303,7 +442,7 @@ &micfil {
+ 	assigned-clocks = <&clk IMX93_CLK_PDM>;
+ 	assigned-clock-parents = <&clk IMX93_CLK_AUDIO_PLL>;
+ 	assigned-clock-rates = <49152000>;
+-	status = "okay";
++	status = "disabled";
+ };
+ 
+ &xcvr {
+@@ -322,7 +461,7 @@ &xcvr {
+ 	assigned-clock-parents = <&clk IMX93_CLK_AUDIO_PLL>,
+ 			 <&clk IMX93_CLK_SYS_PLL_PFD1_DIV2>;
+ 	assigned-clock-rates = <12288000>, <200000000>;
+-	status = "okay";
++	status = "disabled";
+ };
+ 	
+ &adc1 {
+@@ -346,7 +485,7 @@ &dphy {
+ };
+ 
+ &dsi {
+-	status = "okay";
++	status = "disabled";
+ 
+ 	ports {
+ 		port@1 {
+@@ -364,15 +503,15 @@ &flexcan2 {
+ 	pinctrl-0 = <&pinctrl_flexcan2>;
+ 	pinctrl-1 = <&pinctrl_flexcan2_sleep>;
+ 	xceiver-supply = <&reg_can2_stby>;
+-	status = "okay";
++	status = "disabled";
+ };
+ 
+ &mu1 {
+-	status = "okay";
++	status = "disabled";
+ };
+ 
+ &mu2 {
+-	status = "okay";
++	status = "disabled";
+ };
+ 
+ &eqos {
+@@ -381,6 +520,7 @@ &eqos {
+ 	pinctrl-1 = <&pinctrl_eqos_sleep>;
+ 	phy-mode = "rgmii-id";
+ 	phy-handle = <&ethphy1>;
++	phy-supply = <&reg_eth_phy_rst>;
+ 	status = "okay";
+ 
+ 	mdio {
+@@ -389,8 +529,10 @@ mdio {
+ 		#size-cells = <0>;
+ 		clock-frequency = <5000000>;
+ 
+-		ethphy1: ethernet-phy@1 {
+-			reg = <1>;
++		ethphy1: ethernet-phy@0 {
++			reg = <0>;
++			interrupt-parent = <&gpio2>;
++			interrupts = <25 IRQ_TYPE_LEVEL_LOW>;
+ 			eee-broken-1000t;
+ 		};
+ 	};
+@@ -403,7 +545,7 @@ &fec {
+ 	phy-mode = "rgmii-id";
+ 	phy-handle = <&ethphy2>;
+ 	fsl,magic-packet;
+-	status = "okay";
++	status = "disabled";
+ 
+ 	mdio {
+ 		#address-cells = <1>;
+@@ -418,7 +560,7 @@ ethphy2: ethernet-phy@2 {
+ };
+ 
+ &lcdif {
+-	status = "okay";
++	status = "disabled";
+ 	assigned-clock-rates = <445333333>, <148444444>, <400000000>, <133333333>;
+ };
+ 
+@@ -443,6 +585,7 @@ &lpi2c1 {
+ 	codec: wm8962@1a {
+ 		compatible = "wlf,wm8962";
+ 		reg = <0x1a>;
++		status = "disabled";
+ 		clocks = <&clk IMX93_CLK_SAI3_GATE>;
+ 		DCVDD-supply = <&reg_audio_pwr>;
+ 		DBVDD-supply = <&reg_audio_pwr>;
+@@ -467,7 +610,7 @@ adv7535: hdmi@3d {
+ 		reg = <0x3d>;
+ 		adi,addr-cec = <0x3b>;
+ 		adi,dsi-lanes = <4>;
+-		status = "okay";
++		status = "disabled";
+ 
+ 		port {
+ 			adv7535_to_dsi: endpoint {
+@@ -479,6 +622,12 @@ adv7535_to_dsi: endpoint {
+ 	lsm6dsm@6a {
+ 		compatible = "st,lsm6dso";
+ 		reg = <0x6a>;
++		status = "disabled";
++	};
++
++	mcp3427@68 {
++		compatible = "microchip,mcp3427";
++		reg = <0x68>;
+ 	};
+ };
+ 
+@@ -494,8 +643,11 @@ &lpi2c2 {
+ 	pmic@25 {
+ 		compatible = "nxp,pca9451a";
+ 		reg = <0x25>;
+-		interrupt-parent = <&pcal6524>;
+-		interrupts = <11 IRQ_TYPE_EDGE_FALLING>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&pinctrl_pmic>;
++		interrupt-parent = <&gpio2>;
++		//interrupts = <22 IRQ_TYPE_LEVEL_LOW>;
++		interrupts = <22 IRQ_TYPE_EDGE_FALLING>;
+ 
+ 		regulators {
+ 			buck1: BUCK1 {
+@@ -577,11 +729,13 @@ pcal6524: gpio@22 {
+ 		#interrupt-cells = <2>;
+ 		interrupt-parent = <&gpio3>;
+ 		interrupts = <27 IRQ_TYPE_LEVEL_LOW>;
++		status = "disabled";
+ 	};
+ 
+ 	adp5585: mfd@34 {
+ 		compatible = "adi,adp5585";
+ 		reg = <0x34>;
++		status = "disabled";
+ 
+ 		adp5585gpio: gpio-adp5585 {
+ 			compatible = "adp5585-gpio";
+@@ -610,7 +764,7 @@ pcf2131: rtc@53 {
+ 			reg = <0x53>;
+ 			interrupt-parent = <&pcal6524>;
+ 			interrupts = <1 IRQ_TYPE_EDGE_FALLING>;
+-			status = "okay";
++			status = "disabled";
+ 	};
+ 
+ 	ptn5110: tcpc@50 {
+@@ -618,11 +772,11 @@ ptn5110: tcpc@50 {
+ 		reg = <0x50>;
+ 		interrupt-parent = <&gpio3>;
+ 		interrupts = <27 IRQ_TYPE_LEVEL_LOW>;
+-		status = "okay";
++		status = "disabled";
+ 
+ 		port {
+ 			typec1_dr_sw: endpoint {
+-				remote-endpoint = <&usb1_drd_sw>;
++				//remote-endpoint = <&usb1_drd_sw>;
+ 			};
+ 		};
+ 
+@@ -645,7 +799,7 @@ ptn5110_2: tcpc@51 {
+ 		reg = <0x51>;
+ 		interrupt-parent = <&gpio3>;
+ 		interrupts = <27 IRQ_TYPE_LEVEL_LOW>;
+-		status = "okay";
++		status = "disabled";
+ 
+ 		port {
+ 			typec2_dr_sw: endpoint {
+@@ -670,7 +824,7 @@ typec2_con: connector {
+ 	adp5585_isp: mfd-isp@34 {
+ 		compatible = "adi,adp5585";
+ 		reg = <0x34>;
+-		status = "okay";
++		status = "disabled";
+ 
+ 		adp5585gpio_isp: gpio-isp {
+ 			compatible = "adp5585-gpio";
+@@ -692,7 +846,7 @@ ap1302: ap1302_mipi@3c {
+ 		DVDD-supply   = <&reg_dvdd_1v2>;
+ 		VDDIO-supply  = <&reg_vddio_1v8>;
+ 		AVDD-supply   = <&reg_avdd_2v8>;
+-		status = "okay";
++		status = "disabled";
+ 
+ 		port {
+ 			ar1302_mipi_ep: endpoint {
+@@ -711,12 +865,13 @@ &lpuart1 { /* console */
+ &lpuart5 {
+ 	/* BT */
+ 	pinctrl-names = "default";
+-	pinctrl-assert-gpios = <&pcal6524 19 GPIO_ACTIVE_HIGH>;
++	//pinctrl-assert-gpios = <&pcal6524 19 GPIO_ACTIVE_HIGH>;
+ 	pinctrl-0 = <&pinctrl_uart5>;
+-	status = "okay";
++	status = "disabled";
+ 
+ 	bluetooth {
+ 		compatible = "nxp,88w8987-bt";
++		fw-init-baudrate = <3000000>;
+ 	};
+ };
+ 
+@@ -725,21 +880,14 @@ &media_blk_ctrl {
+ };
+ 
+ &usbotg1 {
+-	dr_mode = "otg";
++	dr_mode = "peripheral";
+ 	hnp-disable;
+ 	srp-disable;
+ 	adp-disable;
+-	usb-role-switch;
+ 	disable-over-current;
+ 	samsung,picophy-pre-emp-curr-control = <3>;
+ 	samsung,picophy-dc-vol-level-adjust = <7>;
+ 	status = "okay";
+-
+-	port {
+-		usb1_drd_sw: endpoint {
+-			remote-endpoint = <&typec1_dr_sw>;
+-		};
+-	};
+ };
+ 
+ &usbotg2 {
+@@ -780,7 +928,7 @@ &usdhc2 {
+ 	fsl,cd-gpio-wakeup-disable;
+ 	vmmc-supply = <&reg_usdhc2_vmmc>;
+ 	bus-width = <4>;
+-	status = "okay";
++	status = "disabled";
+ 	no-sdio;
+ 	no-mmc;
+ };
+@@ -793,7 +941,7 @@ &usdhc3 {
+ 	pinctrl-3 = <&pinctrl_usdhc3_sleep>, <&pinctrl_usdhc3_wlan>;
+ 	mmc-pwrseq = <&usdhc3_pwrseq>;
+ 	vmmc-supply = <&reg_usdhc3_vmmc>;
+-	pinctrl-assert-gpios = <&pcal6524 13 GPIO_ACTIVE_HIGH>;
++	//pinctrl-assert-gpios = <&pcal6524 13 GPIO_ACTIVE_HIGH>;
+ 	bus-width = <4>;
+ 	keep-power-in-suspend;
+ 	non-removable;
+@@ -830,6 +978,13 @@ MX93_PAD_ENET1_TD2__ENET_QOS_RGMII_TD2			0x57e
+ 			MX93_PAD_ENET1_TD3__ENET_QOS_RGMII_TD3			0x57e
+ 			MX93_PAD_ENET1_TXC__CCM_ENET_QOS_CLOCK_GENERATE_TX_CLK	0x5fe
+ 			MX93_PAD_ENET1_TX_CTL__ENET_QOS_RGMII_TX_CTL		0x57e
++			MX93_PAD_GPIO_IO25__GPIO2_IO25				0x31e
++		>;
++	};
++
++	pinctrl_enet_rst: enetrstgrp {
++		fsl,pins = <
++			MX93_PAD_ENET2_RD2__GPIO4_IO26				0x31e
+ 		>;
+ 	};
+ 
+@@ -853,54 +1008,19 @@ MX93_PAD_ENET1_TX_CTL__GPIO4_IO06                       0x31e
+ 	};
+ 
+ 	pinctrl_fec: fecgrp {
+-		fsl,pins = <
+-			MX93_PAD_ENET2_MDC__ENET1_MDC			0x57e
+-			MX93_PAD_ENET2_MDIO__ENET1_MDIO			0x57e
+-			MX93_PAD_ENET2_RD0__ENET1_RGMII_RD0		0x57e
+-			MX93_PAD_ENET2_RD1__ENET1_RGMII_RD1		0x57e
+-			MX93_PAD_ENET2_RD2__ENET1_RGMII_RD2		0x57e
+-			MX93_PAD_ENET2_RD3__ENET1_RGMII_RD3		0x57e
+-			MX93_PAD_ENET2_RXC__ENET1_RGMII_RXC		0x5fe
+-			MX93_PAD_ENET2_RX_CTL__ENET1_RGMII_RX_CTL	0x57e
+-			MX93_PAD_ENET2_TD0__ENET1_RGMII_TD0		0x57e
+-			MX93_PAD_ENET2_TD1__ENET1_RGMII_TD1		0x57e
+-			MX93_PAD_ENET2_TD2__ENET1_RGMII_TD2		0x57e
+-			MX93_PAD_ENET2_TD3__ENET1_RGMII_TD3		0x57e
+-			MX93_PAD_ENET2_TXC__ENET1_RGMII_TXC		0x5fe
+-			MX93_PAD_ENET2_TX_CTL__ENET1_RGMII_TX_CTL	0x57e
+-		>;
++		fsl,pins = < >;
+ 	};
+ 
+ 	pinctrl_fec_sleep: fecsleepgrp {
+-		fsl,pins = <
+-			MX93_PAD_ENET2_MDC__GPIO4_IO14			0x51e
+-			MX93_PAD_ENET2_MDIO__GPIO4_IO15			0x51e
+-			MX93_PAD_ENET2_RD0__GPIO4_IO24			0x51e
+-			MX93_PAD_ENET2_RD1__GPIO4_IO25			0x51e
+-			MX93_PAD_ENET2_RD2__GPIO4_IO26			0x51e
+-			MX93_PAD_ENET2_RD3__GPIO4_IO27			0x51e
+-			MX93_PAD_ENET2_RXC__GPIO4_IO23                  0x51e
+-			MX93_PAD_ENET2_RX_CTL__GPIO4_IO22		0x51e
+-			MX93_PAD_ENET2_TD0__GPIO4_IO19			0x51e
+-			MX93_PAD_ENET2_TD1__GPIO4_IO18			0x51e
+-			MX93_PAD_ENET2_TD2__GPIO4_IO17			0x51e
+-			MX93_PAD_ENET2_TD3__GPIO4_IO16			0x51e
+-			MX93_PAD_ENET2_TXC__GPIO4_IO21                  0x51e
+-			MX93_PAD_ENET2_TX_CTL__GPIO4_IO20               0x51e
+-		>;
++		fsl,pins = < >;
+ 	};
+ 
+ 	pinctrl_flexcan2: flexcan2grp {
+-		fsl,pins = <
+-			MX93_PAD_GPIO_IO25__CAN2_TX	0x139e
+-			MX93_PAD_GPIO_IO27__CAN2_RX	0x139e
+-		>;
++		fsl,pins = < >;
+ 	};
++
+ 	pinctrl_flexcan2_sleep: flexcan2sleepgrp {
+-		fsl,pins = <
+-			MX93_PAD_GPIO_IO25__GPIO2_IO25  0x31e
+-			MX93_PAD_GPIO_IO27__GPIO2_IO27	0x31e
+-		>;
++		fsl,pins = < >;
+ 	};
+ 
+ 
+@@ -926,9 +1046,7 @@ MX93_PAD_GPIO_IO29__LPI2C3_SCL			0x40000b9e
+ 	};
+ 
+ 	pinctrl_pcal6524: pcal6524grp {
+-		fsl,pins = <
+-			MX93_PAD_CCM_CLKO2__GPIO3_IO27			0x31e
+-		>;
++		fsl,pins = < >;
+ 	};
+ 
+ 	pinctrl_uart1: uart1grp {
+@@ -999,72 +1117,31 @@ MX93_PAD_SD1_STROBE__USDHC1_STROBE	0x15fe
+ 	};
+ 
+ 	pinctrl_reg_usdhc2_vmmc: regusdhc2vmmcgrp {
+-		fsl,pins = <
+-			MX93_PAD_SD2_RESET_B__GPIO3_IO07	0x31e
+-		>;
++		fsl,pins = < >;
+ 	};
+ 
+ 	pinctrl_usdhc2_gpio: usdhc2gpiogrp {
+-		fsl,pins = <
+-			MX93_PAD_SD2_CD_B__GPIO3_IO00		0x31e
+-		>;
++		fsl,pins = < >;
+ 	};
+ 
+ 	pinctrl_usdhc2_gpio_sleep: usdhc2gpiogrpsleep {
+-		fsl,pins = <
+-			MX93_PAD_SD2_CD_B__GPIO3_IO00		0x51e
+-		>;
++		fsl,pins = < >;
+ 	};
+ 
+-	/* need to config the SION for data and cmd pad, refer to ERR052021 */
+ 	pinctrl_usdhc2: usdhc2grp {
+-		fsl,pins = <
+-			MX93_PAD_SD2_CLK__USDHC2_CLK		0x1582
+-			MX93_PAD_SD2_CMD__USDHC2_CMD		0x40001382
+-			MX93_PAD_SD2_DATA0__USDHC2_DATA0	0x40001382
+-			MX93_PAD_SD2_DATA1__USDHC2_DATA1	0x40001382
+-			MX93_PAD_SD2_DATA2__USDHC2_DATA2	0x40001382
+-			MX93_PAD_SD2_DATA3__USDHC2_DATA3	0x40001382
+-			MX93_PAD_SD2_VSELECT__USDHC2_VSELECT	0x51e
+-		>;
++		fsl,pins = < >;
+ 	};
+ 
+-	/* need to config the SION for data and cmd pad, refer to ERR052021 */
+ 	pinctrl_usdhc2_100mhz: usdhc2-100mhzgrp {
+-		fsl,pins = <
+-			MX93_PAD_SD2_CLK__USDHC2_CLK		0x158e
+-			MX93_PAD_SD2_CMD__USDHC2_CMD		0x4000138e
+-			MX93_PAD_SD2_DATA0__USDHC2_DATA0	0x4000138e
+-			MX93_PAD_SD2_DATA1__USDHC2_DATA1	0x4000138e
+-			MX93_PAD_SD2_DATA2__USDHC2_DATA2	0x4000138e
+-			MX93_PAD_SD2_DATA3__USDHC2_DATA3	0x4000138e
+-			MX93_PAD_SD2_VSELECT__USDHC2_VSELECT	0x51e
+-		>;
++		fsl,pins = < >;
+ 	};
+ 
+-	/* need to config the SION for data and cmd pad, refer to ERR052021 */
+ 	pinctrl_usdhc2_200mhz: usdhc2-200mhzgrp {
+-		fsl,pins = <
+-			MX93_PAD_SD2_CLK__USDHC2_CLK		0x15fe
+-			MX93_PAD_SD2_CMD__USDHC2_CMD		0x400013fe
+-			MX93_PAD_SD2_DATA0__USDHC2_DATA0	0x400013fe
+-			MX93_PAD_SD2_DATA1__USDHC2_DATA1	0x400013fe
+-			MX93_PAD_SD2_DATA2__USDHC2_DATA2	0x400013fe
+-			MX93_PAD_SD2_DATA3__USDHC2_DATA3	0x400013fe
+-			MX93_PAD_SD2_VSELECT__USDHC2_VSELECT	0x51e
+-		>;
++		fsl,pins = < >;
+ 	};
+ 
+ 	pinctrl_usdhc2_sleep: usdhc2grpsleep {
+-		fsl,pins = <
+-			MX93_PAD_SD2_CLK__GPIO3_IO01            0x51e
+-			MX93_PAD_SD2_CMD__GPIO3_IO02		0x51e
+-			MX93_PAD_SD2_DATA0__GPIO3_IO03		0x51e
+-			MX93_PAD_SD2_DATA1__GPIO3_IO04		0x51e
+-			MX93_PAD_SD2_DATA2__GPIO3_IO05		0x51e
+-			MX93_PAD_SD2_DATA3__GPIO3_IO06		0x51e
+-			MX93_PAD_SD2_VSELECT__GPIO3_IO19	0x51e
+-		>;
++		fsl,pins = < >;
+ 	};
+ 
+ 	/* need to config the SION for data and cmd pad, refer to ERR052021 */
+@@ -1117,96 +1194,114 @@ MX93_PAD_SD3_DATA3__GPIO3_IO25		0x31e
+ 	pinctrl_usdhc3_wlan: usdhc3wlangrp {
+ 		fsl,pins = <
+ 			MX93_PAD_CCM_CLKO1__GPIO3_IO26		0x31e
++			//MX93_PAD_ENET2_TD0__GPIO4_IO19		0x31e
+ 		>;
+ 	};
+ 
+ 	pinctrl_sai1: sai1grp {
+-		fsl,pins = <
+-			MX93_PAD_SAI1_TXC__SAI1_TX_BCLK			0x31e
+-			MX93_PAD_SAI1_TXFS__SAI1_TX_SYNC		0x31e
+-			MX93_PAD_SAI1_TXD0__SAI1_TX_DATA00		0x31e
+-			MX93_PAD_SAI1_RXD0__SAI1_RX_DATA00		0x31e
+-		>;
++		fsl,pins = < >;
+ 	};
+ 
+ 	pinctrl_sai1_sleep: sai1grpsleep {
+-		fsl,pins = <
+-			MX93_PAD_SAI1_TXC__GPIO1_IO12                   0x51e
+-			MX93_PAD_SAI1_TXFS__GPIO1_IO11			0x51e
+-			MX93_PAD_SAI1_TXD0__GPIO1_IO13			0x51e
+-			MX93_PAD_SAI1_RXD0__GPIO1_IO14			0x51e
+-		>;
++		fsl,pins = < >;
+ 	};
+ 
+ 	pinctrl_sai3: sai3grp {
+-		fsl,pins = <
+-			MX93_PAD_GPIO_IO26__SAI3_TX_SYNC		0x31e
+-			MX93_PAD_GPIO_IO16__SAI3_TX_BCLK		0x31e
+-			MX93_PAD_GPIO_IO17__SAI3_MCLK			0x31e
+-			MX93_PAD_GPIO_IO19__SAI3_TX_DATA00		0x31e
+-			MX93_PAD_GPIO_IO20__SAI3_RX_DATA00		0x31e
+-		>;
++		fsl,pins = < >;
+ 	};
+ 
+ 	pinctrl_sai3_sleep: sai3grpsleep {
+-		fsl,pins = <
+-			MX93_PAD_GPIO_IO26__GPIO2_IO26			0x51e
+-			MX93_PAD_GPIO_IO16__GPIO2_IO16			0x51e
+-			MX93_PAD_GPIO_IO17__GPIO2_IO17			0x51e
+-			MX93_PAD_GPIO_IO19__GPIO2_IO19			0x51e
+-			MX93_PAD_GPIO_IO20__GPIO2_IO20			0x51e
+-		>;
++		fsl,pins = < >;
+ 	};
+ 
+ 	pinctrl_pdm: pdmgrp {
++		fsl,pins = < >;
++	};
++
++	pinctrl_pdm_sleep: pdmgrpsleep {
++		fsl,pins = < >;
++	};
++
++	pinctrl_spdif: spdifgrp {
++		fsl,pins = < >;
++	};
++
++	pinctrl_spdif_sleep: spdifgrpsleep {
++		fsl,pins = < >;
++	};
++
++	pinctrl_wlan_dis: wlandisgrp {
+ 		fsl,pins = <
+-			MX93_PAD_PDM_CLK__PDM_CLK			0x31e
+-			MX93_PAD_PDM_BIT_STREAM0__PDM_BIT_STREAM00	0x31e
+-			MX93_PAD_PDM_BIT_STREAM1__PDM_BIT_STREAM01	0x31e
++			MX93_PAD_ENET2_TD1__GPIO4_IO18		0x31e
+ 		>;
+ 	};
+ 
+-	pinctrl_pdm_sleep: pdmgrpsleep {
++	pinctrl_wlan_pwdn: wlanpwdngrp {
+ 		fsl,pins = <
+-			MX93_PAD_PDM_CLK__GPIO1_IO08			0x31e
+-			MX93_PAD_PDM_BIT_STREAM0__GPIO1_IO09		0x31e
+-			MX93_PAD_PDM_BIT_STREAM1__GPIO1_IO10		0x31e
++			MX93_PAD_ENET2_TD2__GPIO4_IO17		0x31e
++		>;
++	};
++	pinctrl_wlan_rst: wlanrstgrp {
++		fsl,pins = <
++			MX93_PAD_ENET2_TD0__GPIO4_IO19		0x31e
++		>;
++	};
++	/* GPIO LEDs */
++	pinctrl_gpio_led: gpioledgrp {
++		fsl,pins = <
++			MX93_PAD_GPIO_IO27__GPIO2_IO27	0x31e	/* WLAN_STATUS */
++			MX93_PAD_GPIO_IO28__GPIO2_IO28	0x31e	/* LAN_STATUS */
++			MX93_PAD_GPIO_IO29__GPIO2_IO29	0x31e	/* SYS_STATUS */
+ 		>;
+ 	};
+ 
+-	pinctrl_spdif: spdifgrp {
++	/* GPIO Switches (power control, antenna select) */
++	pinctrl_gpio_switch: gpioswitchgrp {
+ 		fsl,pins = <
+-			MX93_PAD_GPIO_IO22__SPDIF_IN		0x31e
+-			MX93_PAD_GPIO_IO23__SPDIF_OUT		0x31e
++			MX93_PAD_GPIO_IO12__GPIO2_IO12	0x31e	/* PMIC_nRST */
++			MX93_PAD_GPIO_IO16__GPIO2_IO16	0x31e	/* SW_SEL1 */
++			MX93_PAD_GPIO_IO17__GPIO2_IO17	0x31e	/* SW_SEL2 */
++			MX93_PAD_GPIO_IO23__GPIO2_IO23	0x31e	/* RFREG_nEN */
+ 		>;
+ 	};
+ 
+-	pinctrl_spdif_sleep: spdifgrpsleep {
++	/* cts,longpress-button: button input + 5VREG_nEN reset output */
++	pinctrl_reset_button: resetbtngrp {
++		fsl,pins = <
++			MX93_PAD_GPIO_IO13__GPIO2_IO13	0x31e	/* Button input (HW pull-up) */
++			MX93_PAD_GPIO_IO24__GPIO2_IO24	0x51e	/* 5VREG_nEN output, PD for glitch prevention */
++		>;
++	};
++	pinctrl_pmic: pmicgrp {
++		fsl,pins = <
++			MX93_PAD_GPIO_IO22__GPIO2_IO22  0x31e
++		>;
++	};
++	pinctrl_gpio_input: gpioinputgrp {
+ 		fsl,pins = <
+-			MX93_PAD_GPIO_IO22__GPIO2_IO22		0x31e
+-			MX93_PAD_GPIO_IO23__GPIO2_IO23		0x31e
++			MX93_PAD_GPIO_IO13__GPIO2_IO13  0x31e
+ 		>;
+ 	};
+ };
+ 
+ &epxp {
+-	status = "okay";
++	status = "disabled";
+ };
+ 
+ &cameradev {
+-	status = "okay";
++	status = "disabled";
+ };
+ 
+ &isi_0 {
+-	status = "okay";
++	status = "disabled";
+ 
+ 	cap_device {
+-		status = "okay";
++		status = "disabled";
+ 	};
+ };
+ 
+ &mipi_csi {
+-	status = "okay";
++	status = "disabled";
+ 
+ 	port {
+ 		mipi_csi_ep: endpoint {

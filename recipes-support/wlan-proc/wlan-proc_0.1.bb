@@ -32,6 +32,9 @@ SRC_URI += " \
 
 inherit systemd
 
+# install_wlan.sh가 #!/bin/bash (tee 프로세스 치환 사용) → 런타임 bash 필요 (file-rdeps QA)
+RDEPENDS:${PN} += "bash"
+
 ROOTFS_POSTPROCESS_COMMAND += "setup_systemd_services; "
 MASK_SERVICE = " \
 		    systemd-networkd-wait-online.service \
@@ -58,7 +61,8 @@ DISABLE_SERVICE = " \
 		    monkey.service \
 		    netdata.service \
 		    ntopng.service \
-		    redis.sevice \
+		    redis.service \
+                    redis-server.service \
 		    thttpd.service \
                     collectd.service \
 		    named.service \
@@ -127,19 +131,14 @@ FILES:${PN} += "${systemd_system_unitdir}/*.service"
 FILES:${PN} += "${systemd_system_unitdir}/*.timer"
 
 #SYSTEMD_SERVICE:${PN} = "wlan-install.service"
+# 첫 부팅(=wlan 패키지 설치 전: 드라이버/mlan0 없음)에는 설치 서비스 + board 서비스만
+# auto-enable. wifi 런타임 서비스(wifi_logger@/wifi_led@/wifi_arping@/wifi_checker@/
+# wifi_bgscan@/wifi_roam@/wifi_init/wifi_logger)는 sys-subsystem-net-devices-mlanN.device
+# 를 Requires/BindsTo 하므로 mlan0가 없는 첫 부팅에서 90초 device 타임아웃 →
+# multi-user.target(=설치 서비스 진입점) 지연을 유발한다.
+# wifi 스택 enable은 설치 후 deb postinst가 전담한다(config 기반 wifi_apply_enabled.sh 포함).
 SYSTEMD_SERVICE:${PN} = " \
     wifi_install.service \
-    wifi_init.service \
-    wifi_logger.service \
-    wifi_logger@eth0.service \
-    wifi_logger@mlan0.service \
-    wifi_checker@eth0.service \
-    wifi_checker@mlan0.service \
-    wifi_led@eth0.service \
-    wifi_led@mlan0.service \
-    wifi_arping@mlan0.service \
-    wifi_bgscan@mlan0.service \
-    wifi_roam@mlan0.service \
     fake-hwclock.service \
     switchd.service \
 "

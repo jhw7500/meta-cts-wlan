@@ -18,17 +18,32 @@ SRC_URI = " \
            file://firmware/nxp/wifi_mod_para_.conf \
            file://firmware/nxp/WlanCalData_ext_RD.conf \
            file://network/22-eth0.network \
+           file://driver/moal.ko \
+           file://driver/mlan.ko \
            "
 
 SRC_URI += "file://deb/wlan-package.tar;unpack=false"
 SRC_URI += "file://deb/wlan.deb;unpack=false"
-SRC_URI += "file://deb/wlan-proc-0.1.0.deb;unpack=false"
-SRC_URI += "file://deb/wlan-proc-0.1.1.deb;unpack=false"
-SRC_URI += "file://deb/wlan-proc-0.1.2.deb;unpack=false"
+#SRC_URI += "file://deb/wlan-proc-0.1.0.deb;unpack=false"
+#SRC_URI += "file://deb/wlan-proc-0.1.1.deb;unpack=false"
+#SRC_URI += "file://deb/wlan-proc-0.1.2.deb;unpack=false"
+#SRC_URI += "file://deb/wlan-proc-0.1.3.deb;unpack=false"
+#SRC_URI += "file://deb/wlan-proc-0.1.4.deb;unpack=false"
+#SRC_URI += "file://deb/wlan-proc-0.1.6.deb;unpack=false"
+#SRC_URI += "file://deb/wlan-proc-0.1.7.deb;unpack=false"
+#SRC_URI += "file://deb/wlan-proc-0.1.8.deb;unpack=false"
+#SRC_URI += "file://deb/wlan-proc-0.1.9.deb;unpack=false"
+#SRC_URI += "file://deb/wlan-proc-0.2.0.deb;unpack=false"
+#SRC_URI += "file://deb/wlan-proc-0.3.0.deb;unpack=false"
+#SRC_URI += "file://deb/wlan-proc-0.3.1.deb;unpack=false"
+#SRC_URI += "file://deb/wlan-proc-0.4.0.deb;unpack=false"
+#SRC_URI += "file://deb/wlan-proc-0.4.3.deb;unpack=false"
+SRC_URI += "file://deb/wlan-proc-0.4.4.deb;unpack=false"
+SRC_URI += "file://deb/wlan-proc-0.5.5.deb;unpack=false"
 #SRC_URI += "file://deb/wifi-manager_1.0.4_all.deb;unpack=false"
 SRC_URI += "file://deb/mfgtool.tar;unpack=false"
-SRC_URI += "file://deb/webmin_usr.tar;unpack=false"
-SRC_URI += "file://deb/webmin_etc.tar;unpack=false"
+#SRC_URI += "file://deb/webmin_usr.tar;unpack=false"
+#SRC_URI += "file://deb/webmin_etc.tar;unpack=false"
 
 do_install () {
     echo "DEBUG: checking contents of ${WORKDIR}"
@@ -64,6 +79,11 @@ do_install () {
     #install -m 0755 ${WORKDIR}/bin/mlanconfig ${D}/usr/local/bin/mlanconfig
     #install -m 0755 ${WORKDIR}/bin/mlanevent.exe ${D}/usr/local/bin/mlanevent
 
+    #install -d ${D}/usr/lib/firmware/cts
+    #install -d ${D}/usr/lib/firmware/cts/config
+    #find ${WORKDIR}/firmware/cts -maxdepth 1 -type f -exec install -m 0644 {} ${D}/usr/lib/firmware/cts/ \;
+    #find ${WORKDIR}/firmware/cts/config -maxdepth 1 -type f -exec install -m 0644 {} ${D}/usr/lib/firmware/cts/config/ \;
+
     install -d ${D}/etc/systemd/network
     install -m 0644 ${WORKDIR}/network/22-eth0.network ${D}/etc/systemd/network/22-eth0.network
 
@@ -80,9 +100,9 @@ do_install () {
     #rm -rf ${D}/opt/wlan/driver/.debug
     #rm -rf ${D}/opt/wlan/driver/backup/.debug
     #rm -rf ${D}/opt/wlan/test/.debug
-    #install -d ${D}/opt/wlan/driver
-    #install -m 0755 ${WORKDIR}/moal.ko ${D}/opt/wlan/driver/moal.ko
-    #install -m 0755 ${WORKDIR}/mlan.ko ${D}/opt/wlan/driver/mlan.ko
+    install -d ${D}/opt/wlan/driver
+    install -m 0644 ${WORKDIR}/driver/moal.ko ${D}/opt/wlan/driver/moal.ko
+    install -m 0644 ${WORKDIR}/driver/mlan.ko ${D}/opt/wlan/driver/mlan.ko
 
     #mkdir -p ${D}/var/lib/dpkg/info
     #dpkg-deb -x ${WORKDIR}/wlan-proc-0.0.1.deb ${D}/
@@ -104,6 +124,8 @@ FILES:${PN} += " \
     #/opt/wlan/deb/wifi-manager_1.0.4_all.deb \
     #/opt/wlan/deb/mfgtool.tar \
     /opt/wlan/deb/* \
+    /opt/wlan/driver/moal.ko \
+    /opt/wlan/driver/mlan.ko \
     /usr/lib/firmware/nxp/pcie9098_wlan_v1_.bin \
     /usr/lib/firmware/nxp/pcieuart9098_combo_v1_.bin \
     /usr/lib/firmware/nxp/region_power_cfg_raw_file.bin \
@@ -113,6 +135,8 @@ FILES:${PN} += " \
     /usr/lib/firmware/nxp/wifi_mod_para_.conf \
     /usr/lib/firmware/nxp/WlanCalData_ext_RD.conf \
     /etc/systemd/network/22-eth0.network \
+    #/usr/lib/firmware/cts/* \
+    #/usr/lib/firmware/cts/config/* \
 "
 
 #INSANE_SKIP_${PN} += "installed-vs-shipped"

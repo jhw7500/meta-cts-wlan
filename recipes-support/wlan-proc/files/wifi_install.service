@@ -1,12 +1,18 @@
 [Unit]
-Description=Install wlan.deb once
-After=network.target
-#Before=sysinit.target
+Description=WLAN first-boot install (one-time)
+# 부팅 트랜잭션이 끝난 뒤 실행: postinst의 nested systemctl(restart journald,
+# start serial-getty@ttyGS0, enable --now, daemon-reload)이 부팅 중 PID1과
+# 데드락 나는 것을 막는다.
+After=multi-user.target
 
 [Service]
 Type=oneshot
 ExecStart=/usr/local/scripts/install_wlan.sh
-RemainAfterExit=yes
+# dpkg(postinst) 도중 systemd가 잡을 Terminate 하면 dpkg DB가 깨지고 FLAG가
+# 안 찍혀 매 부팅 재시도 루프에 빠진다. 설치는 절대 중간에 죽이지 않는다.
+TimeoutStartSec=0
+# 1회성 작업이라 RemainAfterExit를 두지 않는다 → 콘솔에 "Started"가 아니라
+# "Finished"로 표시(완료 의미 명확). 재설치 방지는 install_wlan.sh의 FLAG가 담당.
 
 [Install]
 WantedBy=multi-user.target

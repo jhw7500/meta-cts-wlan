@@ -1,0 +1,167 @@
+From: hwjo <hwjo@cantops.biz>
+Subject: [PATCH] arm: dts: imx93: add CTS-WLAN-AZ01 board
+
+Add the CTS-WLAN-AZ01 board device tree and its u-boot dtsi, and
+register imx93-cts-wlan.dtb in arch/arm/dts/Makefile under
+CONFIG_ARCH_IMX9.
+
+Building it does not select it: the board that is actually built is
+still chosen by CONFIG_DEFAULT_DEVICE_TREE / UBOOT_DTB_NAME, and the
+kernel side counterpart (imx93-cts-wlan.dtb) is likewise not in
+KERNEL_DEVICETREE yet.
+
+Upstream-Status: Inappropriate [product specific]
+---
+diff --git a/arch/arm/dts/Makefile b/arch/arm/dts/Makefile
+index ceec5c074a4..1754fcb597d 100644
+--- a/arch/arm/dts/Makefile
++++ b/arch/arm/dts/Makefile
+@@ -1089,6 +1089,7 @@ dtb-$(CONFIG_ARCH_IMX9) += \
+ 	imx95-19x19-titan.dtb \
+ 	imx93-11x11-evk.dtb \
+ 	imx93-11x11-evk-pmic-pf0900.dtb \
++	imx93-cts-wlan.dtb \
+ 	imx93-14x14-evk.dtb \
+ 	imx93-9x9-qsb.dtb \
+ 	imx93-9x9-qsb-ontat-wvga-panel.dtb \
+diff --git a/arch/arm/dts/imx93-cts-wlan-u-boot.dtsi b/arch/arm/dts/imx93-cts-wlan-u-boot.dtsi
+new file mode 100644
+index 00000000000..ed31de61f14
+--- /dev/null
++++ b/arch/arm/dts/imx93-cts-wlan-u-boot.dtsi
+@@ -0,0 +1,39 @@
++// SPDX-License-Identifier: GPL-2.0+
++/*
++ * Copyright 2026 Cantops
++ * CTS-WLAN-AZ01 - U-Boot specific overrides
++ */
++
++#include "imx93-11x11-evk-u-boot.dtsi"
++
++/* Remove EVK-specific u-boot overrides that reference deleted nodes */
++
++/* Delete pcal6524-based PHY reset (fec disabled on CTS) */
++&fec {
++	/delete-property/ phy-reset-gpios;
++	/delete-property/ phy-reset-duration;
++	/delete-property/ phy-reset-post-delay;
++};
++
++/* ENET1 PHY reset via direct GPIO */
++&ethphy1 {
++	reset-gpios = <&gpio2 26 GPIO_ACTIVE_LOW>;
++	reset-assert-us = <10000>;
++	reset-deassert-us = <80000>;
++};
++
++/* USB: remove TCPC extcon references */
++&usbotg1 {
++	/delete-property/ extcon;
++};
++
++&usbotg2 {
++	/delete-property/ extcon;
++};
++
++/* Disable lcdif overrides */
++&lcdif {
++	/delete-property/ assigned-clocks;
++	/delete-property/ assigned-clock-parents;
++	/delete-property/ assigned-clock-rates;
++};
+diff --git a/arch/arm/dts/imx93-cts-wlan.dts b/arch/arm/dts/imx93-cts-wlan.dts
+new file mode 100644
+index 00000000000..24c488764e2
+--- /dev/null
++++ b/arch/arm/dts/imx93-cts-wlan.dts
+@@ -0,0 +1,90 @@
++// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
++/*
++ * Copyright 2026 Cantops
++ * CTS-WLAN-AZ01 V0.3 board - U-Boot
++ * Based on NXP i.MX93 11x11 EVK
++ */
++
++/dts-v1/;
++
++#include "imx93-11x11-evk.dts"
++
++/ {
++	model = "Cantops CTS-WLAN-AZ01";
++	compatible = "cantops,cts-wlan-az01", "fsl,imx93-11x11-evk", "fsl,imx93";
++
++	/delete-node/ regulator-can2-stby;
++	/delete-node/ regulator-vdd-12v;
++	/delete-node/ usdhc3_pwrseq;
++	/delete-node/ dsi-host;
++	/delete-node/ rm67199_panel;
++
++	aliases {
++		/delete-property/ rtc0;
++	};
++};
++
++/* Disable unused */
++&dphy { status = "disabled"; };
++&lcdif { status = "disabled"; };
++&flexspi1 { status = "disabled"; };
++&fec { status = "disabled"; };
++&usbotg2 {
++	status = "disabled";
++	/delete-node/ port;
++};
++&usdhc3 { status = "disabled"; };
++
++/* DSI: delete endpoint references to removed nodes, then disable */
++&dsi {
++	status = "disabled";
++	ports {
++		/delete-node/ port@1;
++		/delete-node/ port@2;
++	};
++};
++
++/* I2C3: delete sub-nodes that reference pcal6524, then disable */
++&lpi2c3 {
++	status = "disabled";
++	/delete-node/ rtc@53;
++	/delete-node/ tcpc@50;
++	/delete-node/ tcpc@51;
++	/delete-node/ mfd-isp@34;
++	/delete-node/ ap1302_mipi@3c;
++};
++
++/* ENET1: PHY address 0 */
++&eqos {
++	mdio {
++		/delete-node/ ethernet-phy@1;
++
++		ethphy1: ethernet-phy@0 {
++			compatible = "ethernet-phy-ieee802.3-c22";
++			reg = <0>;
++			eee-broken-1000t;
++		};
++	};
++};
++
++/* I2C1: remove HDMI */
++&lpi2c1 {
++	/delete-node/ hdmi@3d;
++};
++
++/* I2C2: remove GPIO expanders, fix PMIC IRQ */
++&lpi2c2 {
++	/delete-node/ gpio@22;
++	/delete-node/ gpio@34;
++
++	pmic@25 {
++		interrupt-parent = <&gpio2>;
++		interrupts = <22 IRQ_TYPE_LEVEL_LOW>;
++	};
++};
++
++/* USB1: remove TCPC reference */
++&usbotg1 {
++	/delete-property/ usb-role-switch;
++	/delete-node/ port;
++};

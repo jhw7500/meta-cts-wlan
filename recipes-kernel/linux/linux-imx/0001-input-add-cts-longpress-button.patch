@@ -1,0 +1,330 @@
+From: hwjo <hwjo@cantops.biz>
+Subject: [PATCH] input: misc: add cts-longpress-button driver
+
+Single-GPIO button driver with short/long press separation for the
+CTS-WLAN board.
+
+Short press issues an in-kernel reset pulse on a second (active-low)
+GPIO, typically wired to a regulator enable line such as 5VREG_nEN, so
+the reset path does not depend on userspace being alive.
+
+Long press (10s default) emits a KEY_PROG1 input event, consumed by the
+factory-reset-listener daemon in this layer, which runs
+/usr/local/scripts/factory_reset.sh.
+
+Upstream-Status: Inappropriate [product specific]
+---
+diff --git a/drivers/input/misc/Kconfig b/drivers/input/misc/Kconfig
+index 6ba984d7f0b1..1025610ae217 100644
+--- a/drivers/input/misc/Kconfig
++++ b/drivers/input/misc/Kconfig
+@@ -130,6 +130,20 @@ config INPUT_BBNSM_PWRKEY
+ 	  To compile this driver as a module, choose M here; the
+ 	  module will be called bbnsm_pwrkey.
+ 
++config INPUT_CTS_LONGPRESS_BUTTON
++	tristate "CTS Long-Press GPIO Button"
++	depends on GPIOLIB && OF
++	help
++	  Single-GPIO button driver with short/long press separation.
++	  Short press triggers an in-kernel reset pulse on a second
++	  (active-low) GPIO, typically connected to a regulator enable
++	  line such as 5VREG_nEN. Long press (held for 10s by default)
++	  emits a KEY_PROG1 input event for a userspace listener to act
++	  upon (e.g. factory reset).
++
++	  To compile this driver as a module, choose M here: the module
++	  will be called cts-longpress-button.
++
+ config INPUT_BMA150
+ 	tristate "BMA150/SMB380 acceleration sensor support"
+ 	depends on I2C
+diff --git a/drivers/input/misc/Makefile b/drivers/input/misc/Makefile
+index 04296a4abe8e..d538a0d3b419 100644
+--- a/drivers/input/misc/Makefile
++++ b/drivers/input/misc/Makefile
+@@ -90,3 +90,4 @@ obj-$(CONFIG_INPUT_WM831X_ON)		+= wm831x-on.o
+ obj-$(CONFIG_INPUT_XEN_KBDDEV_FRONTEND)	+= xen-kbdfront.o
+ obj-$(CONFIG_INPUT_YEALINK)		+= yealink.o
+ obj-$(CONFIG_INPUT_IDEAPAD_SLIDEBAR)	+= ideapad_slidebar.o
++obj-$(CONFIG_INPUT_CTS_LONGPRESS_BUTTON)	+= cts-longpress-button.o
+diff --git a/drivers/input/misc/cts-longpress-button.c b/drivers/input/misc/cts-longpress-button.c
+new file mode 100644
+index 000000000000..5680e61b50f3
+--- /dev/null
++++ b/drivers/input/misc/cts-longpress-button.c
+@@ -0,0 +1,274 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * CTS Long-Press GPIO Button Driver
++ *
++ * Single-GPIO button with short/long press separation:
++ *  - Short press (release < short_press_max_ms):
++ *      In-kernel reset pulse on reset-gpios (active-low enable of a
++ *      power rail such as 5VREG_nEN).
++ *  - Long press (held >= long_press_ms):
++ *      Emits KEY_PROG1 input event once, to be consumed by a userspace
++ *      listener (e.g. /usr/local/scripts/factory_reset.sh).
++ *  - Middle range: ignored.
++ *
++ * Debounce: simple edge-interval based; edges closer than debounce_ms to
++ * the previous one are discarded.
++ */
++
++#include <linux/delay.h>
++#include <linux/device.h>
++#include <linux/err.h>
++#include <linux/gpio/consumer.h>
++#include <linux/input.h>
++#include <linux/interrupt.h>
++#include <linux/ktime.h>
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/platform_device.h>
++#include <linux/property.h>
++#include <linux/slab.h>
++#include <linux/workqueue.h>
++
++#define DRIVER_NAME			"cts-longpress-button"
++
++#define DEFAULT_DEBOUNCE_MS		100
++#define DEFAULT_PULSE_WIDTH_MS		50
++#define DEFAULT_SHORT_PRESS_MAX_MS	3000
++#define DEFAULT_LONG_PRESS_MS		10000
++#define LONG_PRESS_KEY_HOLD_MS		30
++
++struct cts_lpb {
++	struct device		*dev;
++	struct gpio_desc	*button_gpio;
++	struct gpio_desc	*reset_gpio;
++	struct input_dev	*input;
++	int			irq;
++
++	u32			debounce_ms;
++	u32			pulse_width_ms;
++	u32			short_press_max_ms;
++	u32			long_press_ms;
++
++	ktime_t			press_ts;
++	ktime_t			last_edge_ts;
++	bool			pressed;
++
++	struct delayed_work	long_work;
++};
++
++static void cts_lpb_reset_pulse(struct cts_lpb *lpb)
++{
++	/*
++	 * reset_gpio is declared GPIO_ACTIVE_LOW in DT (5VREG_nEN).
++	 *   logical 1  -> HW LOW  -> nEN asserted -> regulator enabled (normal)
++	 *   logical 0  -> HW HIGH -> nEN released -> regulator disabled (reset)
++	 *
++	 * Normal state (set at probe): logical 1.
++	 * Reset pulse: 0 (disable) -> wait pulse_width_ms -> 1 (re-enable).
++	 */
++	gpiod_set_value(lpb->reset_gpio, 0);
++	msleep(lpb->pulse_width_ms);
++	gpiod_set_value(lpb->reset_gpio, 1);
++
++	dev_info(lpb->dev, "short press -> reset pulse %ums\n",
++		 lpb->pulse_width_ms);
++}
++
++static void cts_lpb_long_press_work(struct work_struct *work)
++{
++	struct cts_lpb *lpb = container_of(work, struct cts_lpb, long_work.work);
++
++	/* Only trigger if still held */
++	if (!lpb->pressed)
++		return;
++
++	dev_info(lpb->dev, "long press (>= %ums) -> KEY_PROG1\n",
++		 lpb->long_press_ms);
++
++	input_report_key(lpb->input, KEY_PROG1, 1);
++	input_sync(lpb->input);
++	msleep(LONG_PRESS_KEY_HOLD_MS);
++	input_report_key(lpb->input, KEY_PROG1, 0);
++	input_sync(lpb->input);
++}
++
++static irqreturn_t cts_lpb_irq_thread(int irq, void *data)
++{
++	struct cts_lpb *lpb = data;
++	ktime_t now = ktime_get();
++	s64 since_last_ms;
++	int val;
++
++	/* Edge-interval debounce */
++	since_last_ms = ktime_to_ms(ktime_sub(now, lpb->last_edge_ts));
++	if (since_last_ms >= 0 && since_last_ms < lpb->debounce_ms) {
++		dev_dbg(lpb->dev, "bounce ignored (%lldms)\n", since_last_ms);
++		return IRQ_HANDLED;
++	}
++	lpb->last_edge_ts = now;
++
++	/* Logical value: 1 = pressed (active-low HW), 0 = released */
++	val = gpiod_get_value(lpb->button_gpio);
++
++	if (val && !lpb->pressed) {
++		lpb->pressed = true;
++		lpb->press_ts = now;
++		schedule_delayed_work(&lpb->long_work,
++				      msecs_to_jiffies(lpb->long_press_ms));
++		dev_dbg(lpb->dev, "press\n");
++	} else if (!val && lpb->pressed) {
++		bool cancelled;
++		s64 delta_ms;
++
++		cancelled = cancel_delayed_work_sync(&lpb->long_work);
++		delta_ms = ktime_to_ms(ktime_sub(now, lpb->press_ts));
++		lpb->pressed = false;
++
++		dev_dbg(lpb->dev, "release (%lldms)\n", delta_ms);
++
++		if (delta_ms >= 0 && delta_ms < lpb->short_press_max_ms) {
++			cts_lpb_reset_pulse(lpb);
++		} else if (cancelled) {
++			dev_info(lpb->dev,
++				 "middle press %lldms -> ignored\n", delta_ms);
++		}
++		/* else: long_work already ran before cancel */
++	}
++
++	return IRQ_HANDLED;
++}
++
++static int cts_lpb_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct cts_lpb *lpb;
++	int ret;
++
++	lpb = devm_kzalloc(dev, sizeof(*lpb), GFP_KERNEL);
++	if (!lpb)
++		return -ENOMEM;
++
++	lpb->dev = dev;
++
++	if (device_property_read_u32(dev, "debounce-ms", &lpb->debounce_ms))
++		lpb->debounce_ms = DEFAULT_DEBOUNCE_MS;
++	if (device_property_read_u32(dev, "pulse-width-ms", &lpb->pulse_width_ms))
++		lpb->pulse_width_ms = DEFAULT_PULSE_WIDTH_MS;
++	if (device_property_read_u32(dev, "short-press-max-ms",
++				     &lpb->short_press_max_ms))
++		lpb->short_press_max_ms = DEFAULT_SHORT_PRESS_MAX_MS;
++	if (device_property_read_u32(dev, "long-press-ms", &lpb->long_press_ms))
++		lpb->long_press_ms = DEFAULT_LONG_PRESS_MS;
++
++	lpb->button_gpio = devm_gpiod_get(dev, "button", GPIOD_IN);
++	if (IS_ERR(lpb->button_gpio))
++		return dev_err_probe(dev, PTR_ERR(lpb->button_gpio),
++				     "failed to get button-gpios\n");
++
++	lpb->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_OUT_HIGH);
++	if (IS_ERR(lpb->reset_gpio))
++		return dev_err_probe(dev, PTR_ERR(lpb->reset_gpio),
++				     "failed to get reset-gpios\n");
++
++	lpb->irq = gpiod_to_irq(lpb->button_gpio);
++	if (lpb->irq < 0)
++		return dev_err_probe(dev, lpb->irq, "gpiod_to_irq failed\n");
++
++	INIT_DELAYED_WORK(&lpb->long_work, cts_lpb_long_press_work);
++	lpb->last_edge_ts = ktime_get();
++	lpb->pressed = false;
++
++	lpb->input = devm_input_allocate_device(dev);
++	if (!lpb->input)
++		return -ENOMEM;
++
++	lpb->input->name = DRIVER_NAME;
++	lpb->input->phys = DRIVER_NAME "/input0";
++	lpb->input->id.bustype = BUS_HOST;
++	input_set_capability(lpb->input, EV_KEY, KEY_PROG1);
++
++	ret = input_register_device(lpb->input);
++	if (ret)
++		return dev_err_probe(dev, ret, "input_register_device failed\n");
++
++	ret = devm_request_threaded_irq(dev, lpb->irq, NULL, cts_lpb_irq_thread,
++					IRQF_TRIGGER_FALLING |
++					IRQF_TRIGGER_RISING |
++					IRQF_ONESHOT,
++					DRIVER_NAME, lpb);
++	if (ret)
++		return dev_err_probe(dev, ret, "request_threaded_irq failed\n");
++
++	platform_set_drvdata(pdev, lpb);
++
++	dev_info(dev,
++		 "ready: debounce=%ums pulse=%ums short<%ums long>=%ums\n",
++		 lpb->debounce_ms, lpb->pulse_width_ms,
++		 lpb->short_press_max_ms, lpb->long_press_ms);
++
++	/*
++	 * If the button is already held at probe time (typical when the user
++	 * pressed it during cold boot for factory reset), GPIO IRQ alone won't
++	 * fire - it only triggers on edges. Sample the level here and start
++	 * the long-press counter immediately so a holding user can reach the
++	 * factory-reset emit without an additional release-then-press.
++	 *
++	 * Counting starts from probe time, so total time-to-trigger is
++	 * (boot duration up to drv probe) + long_press_ms.
++	 */
++	if (gpiod_get_value(lpb->button_gpio) == 1) {
++		lpb->pressed = true;
++		lpb->press_ts = ktime_get();
++		lpb->last_edge_ts = lpb->press_ts;
++		schedule_delayed_work(&lpb->long_work,
++				      msecs_to_jiffies(lpb->long_press_ms));
++		dev_info(dev,
++			 "button held at probe -> long-press counter started\n");
++	}
++	return 0;
++}
++
++static int cts_lpb_remove(struct platform_device *pdev)
++{
++	struct cts_lpb *lpb = platform_get_drvdata(pdev);
++
++	cancel_delayed_work_sync(&lpb->long_work);
++	return 0;
++}
++
++static const struct of_device_id cts_lpb_of_match[] = {
++	{ .compatible = "cts,longpress-button", },
++	{ },
++};
++MODULE_DEVICE_TABLE(of, cts_lpb_of_match);
++
++static struct platform_driver cts_lpb_driver = {
++	.driver = {
++		.name		= DRIVER_NAME,
++		.of_match_table	= cts_lpb_of_match,
++	},
++	.probe	= cts_lpb_probe,
++	.remove	= cts_lpb_remove,
++};
++
++/*
++ * Use subsys_initcall instead of module_platform_driver() so the driver
++ * probes earlier in boot, minimizing the gap between U-Boot handoff and
++ * userspace-visible button readiness. GPIO controller (gpio-imx) also runs
++ * at subsys_initcall; if our probe wins the race, devm_gpiod_get() returns
++ * -EPROBE_DEFER and the kernel retries automatically.
++ */
++static int __init cts_lpb_drv_init(void)
++{
++	return platform_driver_register(&cts_lpb_driver);
++}
++subsys_initcall(cts_lpb_drv_init);
++
++static void __exit cts_lpb_drv_exit(void)
++{
++	platform_driver_unregister(&cts_lpb_driver);
++}
++module_exit(cts_lpb_drv_exit);
++
++MODULE_DESCRIPTION("CTS Long-Press GPIO Button Driver");
++MODULE_LICENSE("GPL");
