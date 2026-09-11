@@ -32,7 +32,7 @@ SRC_URI += " \
 
 inherit systemd
 
-# install_wlan.sh가 #!/bin/bash (tee 프로세스 치환 사용) → 런타임 bash 필요 (file-rdeps QA)
+# install_wlan.sh가 #!/bin/bash (pipefail로 tee 파이프라인 실패 전파) → 런타임 bash 필요 (file-rdeps QA)
 RDEPENDS:${PN} += "bash"
 
 ROOTFS_POSTPROCESS_COMMAND += "setup_systemd_services; "
@@ -144,4 +144,3 @@ SYSTEMD_SERVICE:${PN} = " \
 "
 
 SYSTEMD_AUTO_ENABLE:${PN} = "enable"
-
