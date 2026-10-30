@@ -17,6 +17,8 @@ IMAGE_INSTALL:append = " net-snmp-server-snmpd"
 IMAGE_INSTALL:append = " net-snmp-server"
 IMAGE_INSTALL:append = " iproute2-tc"
 IMAGE_INSTALL:append = " iproute2-ss"
+# 이미지 소유 LED 진단 도구의 Python 표준 모듈과 ping 런타임.
+IMAGE_INSTALL:append = " python3-core python3-fcntl python3-io python3-json iputils-ping"
 #IMAGE_INSTALL += "firmware-imx"
 IMAGE_INSTALL:remove = "sysklogd"
 PACKAGE_EXCLUDE = "sysklogd"
@@ -336,4 +338,18 @@ set_REDACTED_PUBLIC_EXPORT_REDACTED_PUBLIC_EXPORTword() {
         bbfatal "REDACTED_PUBLIC_EXPORT 계정이 없다 - extrausers 의 useradd 가 먼저 실행되지 않았다"
     fi
     echo 'REDACTED_PUBLIC_EXPORT:REDACTED_PUBLIC_EXPORT' | chREDACTED_PUBLIC_EXPORTwd -R ${IMAGE_ROOTFS} -c SHA512
+}
+
+# wlan-proc / wlan-package 업데이트와 독립적인 이미지 소유 진단 도구.
+# 이미지 레시피는 fetch/unpack을 실행하지 않으므로 레이어 원본을 직접 설치한다.
+CTS_LED_TEST_SCRIPT := "${THISDIR}/files/rtl8211f_led_board.py"
+CTS_LED_TEST_README := "${THISDIR}/files/README.rtl8211f-led-board.md"
+do_rootfs[file-checksums] += "${CTS_LED_TEST_SCRIPT}:True ${CTS_LED_TEST_README}:True"
+ROOTFS_POSTPROCESS_COMMAND:append = " ; install_cts_led_test; "
+
+install_cts_led_test() {
+    install -d "${IMAGE_ROOTFS}${sbindir}"
+    install -m 0755 "${CTS_LED_TEST_SCRIPT}" "${IMAGE_ROOTFS}${sbindir}/cts-led-test"
+    install -d "${IMAGE_ROOTFS}${docdir}/cts-led-test"
+    install -m 0644 "${CTS_LED_TEST_README}" "${IMAGE_ROOTFS}${docdir}/cts-led-test/README.md"
 }
