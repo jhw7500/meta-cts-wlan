@@ -4,6 +4,7 @@
 # wlan-proc deb — 로컬 빌드 전용, 저장소에 커밋하지 않는다.
 # (이미 추적 중인 0.0.x~0.1.2는 gitignore 영향을 받지 않고 그대로 남는다)
 recipes-rootfs/cts-rootfs/files/deb/wlan-proc-*.deb
+recipes-rootfs/cts-rootfs/files/deb/wlan-pr*.deb
 
 # wlan-package.tar / wlan.deb — 각각 53MB, 14MB 바이너리.
 # 추적 해제하고 로컬 빌드용으로만 둔다.
@@ -15,3 +16,7 @@ recipes-rootfs/cts-rootfs/files/deb/wlan.deb
 
 # 세션 체크포인트 파일
 HANDOFF.*.md
+
+# 로컬 작업 문서와 참고 자료
+docs/
+local-docs/
