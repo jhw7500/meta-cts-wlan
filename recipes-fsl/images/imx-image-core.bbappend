@@ -11,6 +11,7 @@ PACKAGECONFIG:append:pn-net-snmp = " agent "
 
 IMAGE_INSTALL:remove = "packagegroup-fsl-gstreamer1.0 packagegroup-fsl-gstreamer1.0-full"
 
+IMAGE_INSTALL:append = " sudo"
 IMAGE_INSTALL:append = " systemd-serialgetty"
 IMAGE_INSTALL:append = " net-snmp-server-snmpd"
 IMAGE_INSTALL:append = " net-snmp-server"
@@ -259,6 +260,7 @@ CORE_IMAGE_EXTRA_INSTALL += "phytool"
 CORE_IMAGE_EXTRA_INSTALL += "trace-cmd"
 CORE_IMAGE_EXTRA_INSTALL += "rt-tests"
 CORE_IMAGE_EXTRA_INSTALL += "nginx"
+CORE_IMAGE_EXTRA_INSTALL += "stress-ng"
 #DEMO_FEATURES += "web-ui"
 
 #IMAGE_INSTALL:remove = "spidev-test"
