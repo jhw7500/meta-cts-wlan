@@ -1,0 +1,146 @@
+Subject: [PATCH] net: phy: realtek: apply the CTS LED policy from device tree
+
+Apply optional RTL8211F LED settings after the final initialization reset
+and after resume, preserving reserved register bits. Leave other PHY models
+and unconfigured boards unchanged.
+
+Select Mode A, LED0 10/1000+activity, LED1 10/100+activity, and no LED2 or
+EEE LED indication on the CTS-wired EVK PHY node.
+
+Upstream-Status: Pending
+---
+diff --git a/arch/arm64/boot/dts/freescale/imx93-11x11-evk.dts b/arch/arm64/boot/dts/freescale/imx93-11x11-evk.dts
+--- a/arch/arm64/boot/dts/freescale/imx93-11x11-evk.dts
++++ b/arch/arm64/boot/dts/freescale/imx93-11x11-evk.dts
+@@ -531,6 +531,8 @@
+ 
+ 		ethphy1: ethernet-phy@0 {
+ 			reg = <0>;
++			realtek,led-config = <0x0279>;
++			realtek,eee-led-disable;
+ 			interrupt-parent = <&gpio2>;
+ 			interrupts = <25 IRQ_TYPE_LEVEL_LOW>;
+ 			eee-broken-1000t;
+diff --git a/drivers/net/phy/realtek.c b/drivers/net/phy/realtek.c
+--- a/drivers/net/phy/realtek.c
++++ b/drivers/net/phy/realtek.c
+@@ -45,6 +45,12 @@
+ 
+ #define RTL8211F_CLKOUT_EN			BIT(0)
+ 
++#define RTL8211F_LED_PAGE			0xd04
++#define RTL8211F_LCR				0x10
++#define RTL8211F_LCR_MASK			0xef7b
++#define RTL8211F_EEELCR				0x11
++#define RTL8211F_EEE_LED_EN			GENMASK(3, 1)
++
+ #define RTL8201F_ISR				0x1e
+ #define RTL8201F_ISR_ANERR			BIT(15)
+ #define RTL8201F_ISR_DUPLEX			BIT(13)
+@@ -71,6 +77,7 @@
+ #define RTLGEN_SPEED_MASK			0x0630
+ 
+ #define RTL_GENERIC_PHYID			0x001cc800
++#define RTL_8211F_PHYID				0x001cc916
+ #define RTL_8211FVD_PHYID			0x001cc878
+ 
+ MODULE_DESCRIPTION("Realtek PHY driver");
+@@ -342,6 +349,40 @@
+ 			    CTL1000_ENABLE_MASTER | CTL1000_AS_MASTER);
+ }
+ 
++static int rtl8211f_config_leds(struct phy_device *phydev)
++{
++	struct device_node *node = phydev->mdio.dev.of_node;
++	u32 led_config;
++	int length;
++	int ret;
++
++	if (phydev->phy_id != RTL_8211F_PHYID ||
++	    !of_find_property(node, "realtek,led-config", &length))
++		return 0;
++
++	if (length != (int)sizeof(led_config))
++		return -EINVAL;
++
++	ret = of_property_read_u32(node, "realtek,led-config", &led_config);
++	if (ret)
++		return ret;
++
++	/* LCR bits 2, 7 and 12 are reserved. */
++	if (led_config & ~RTL8211F_LCR_MASK)
++		return -EINVAL;
++
++	ret = phy_modify_paged(phydev, RTL8211F_LED_PAGE, RTL8211F_LCR,
++			       RTL8211F_LCR_MASK, led_config);
++	if (ret)
++		return ret;
++
++	if (!of_property_read_bool(node, "realtek,eee-led-disable"))
++		return 0;
++
++	return phy_modify_paged(phydev, RTL8211F_LED_PAGE, RTL8211F_EEELCR,
++				RTL8211F_EEE_LED_EN, 0);
++}
++
+ static int rtl8211f_config_init(struct phy_device *phydev)
+ {
+ 	struct rtl821x_priv *priv = phydev->priv;
+@@ -380,7 +421,7 @@
+ 		break;
+ 
+ 	default: /* the rest of the modes imply leaving delay as is. */
+-		return 0;
++		return rtl8211f_config_leds(phydev);
+ 	}
+ 
+ 	ret = phy_modify_paged_changed(phydev, 0xd08, 0x11, RTL8211F_TX_DELAY,
+@@ -423,7 +464,11 @@
+ 		}
+ 	}
+ 
+-	return genphy_soft_reset(phydev);
++	ret = genphy_soft_reset(phydev);
++	if (ret < 0)
++		return ret;
++
++	return rtl8211f_config_leds(phydev);
+ }
+ 
+ static int rtl821x_suspend(struct phy_device *phydev)
+@@ -458,6 +503,17 @@
+ 	msleep(20);
+ 
+ 	return 0;
++}
++
++static int rtl8211f_resume(struct phy_device *phydev)
++{
++	int ret;
++
++	ret = rtl821x_resume(phydev);
++	if (ret < 0)
++		return ret;
++
++	return rtl8211f_config_leds(phydev);
+ }
+ 
+ static int rtl8211e_config_init(struct phy_device *phydev)
+@@ -948,7 +1004,7 @@
+ 		.read_page	= rtl821x_read_page,
+ 		.write_page	= rtl821x_write_page,
+ 	}, {
+-		PHY_ID_MATCH_EXACT(0x001cc916),
++		PHY_ID_MATCH_EXACT(RTL_8211F_PHYID),
+ 		.name		= "RTL8211F Gigabit Ethernet",
+ 		.probe		= rtl821x_probe,
+ 		.config_init	= &rtl8211f_config_init,
+@@ -956,7 +1012,7 @@
+ 		.config_intr	= &rtl8211f_config_intr,
+ 		.handle_interrupt = rtl8211f_handle_interrupt,
+ 		.suspend	= rtl821x_suspend,
+-		.resume		= rtl821x_resume,
++		.resume		= rtl8211f_resume,
+ 		.read_page	= rtl821x_read_page,
+ 		.write_page	= rtl821x_write_page,
+ 		.flags		= PHY_ALWAYS_CALL_SUSPEND,

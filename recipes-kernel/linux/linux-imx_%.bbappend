@@ -5,6 +5,8 @@ SRC_URI += " \
     file://0002-arm64-dts-imx93-evk-cts-board-wiring.patch \
     file://0003-arm64-dts-imx93-raise-thermal-trips.patch \
     file://0004-arm64-dts-imx93-add-cts-wlan-board.patch \
+    file://0005-dt-bindings-net-realtek-led-config.patch \
+    file://0006-net-phy-realtek-cts-led-policy.patch \
     file://0001-ip-net.cfg \
     file://0002-usb-mcp-led.cfg \
     file://0003-thermal-optimize.cfg \
