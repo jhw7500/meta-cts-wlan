@@ -348,8 +348,7 @@ do_rootfs[file-checksums] += "${CTS_LED_TEST_SCRIPT}:True ${CTS_LED_TEST_README}
 ROOTFS_POSTPROCESS_COMMAND:append = " ; install_cts_led_test; "
 
 install_cts_led_test() {
-    install -d "${IMAGE_ROOTFS}${sbindir}"
-    install -m 0755 "${CTS_LED_TEST_SCRIPT}" "${IMAGE_ROOTFS}${sbindir}/cts-led-test"
-    install -d "${IMAGE_ROOTFS}${docdir}/cts-led-test"
-    install -m 0644 "${CTS_LED_TEST_README}" "${IMAGE_ROOTFS}${docdir}/cts-led-test/README.md"
+    install -d "${IMAGE_ROOTFS}/opt/wlan/tests"
+    install -m 0755 "${CTS_LED_TEST_SCRIPT}" "${IMAGE_ROOTFS}/opt/wlan/tests/cts-led-test"
+    install -m 0644 "${CTS_LED_TEST_README}" "${IMAGE_ROOTFS}/opt/wlan/tests/README.cts-led-test.md"
 }

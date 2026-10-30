@@ -21,31 +21,36 @@
 
 ## 이미지 포함과 실행
 
-`imx-image-core.bbappend`가 이미지 생성 시 `/usr/sbin/cts-led-test`와
-`/usr/share/doc/cts-led-test/README.md`를 직접 설치한다. 새 패키지는 만들지 않으며
+`imx-image-core.bbappend`가 이미지 생성 시 `/opt/wlan/tests/cts-led-test`와
+`/opt/wlan/tests/README.cts-led-test.md`를 직접 설치한다. 새 패키지는 만들지 않으며
 `wlan-proc` / `wlan-package`의 파일 목록에도 포함하지 않는다. 해당 애플리케이션
 패키지가 이 두 경로를 배포하거나 정리하지 않는 구성으로 유지한다.
 
 아래 명령은 이 변경으로 빌드한 이미지가 설치된 후 보드 터미널에서 root로 실행한다.
+테스트 도구를 기본 PATH에 추가하지 않으므로 전체 경로로 실행한다.
 
 ```sh
 # 하드웨어 접근 없이 시나리오 목록만 표시
-cts-led-test --plan
+/opt/wlan/tests/cts-led-test --plan
 
 # 현재 LED 설정 확인: LED 정책과 링크 광고를 바꾸지 않음
-cts-led-test --check-current
+/opt/wlan/tests/cts-led-test --check-current
 
 # 전체 시나리오
-cts-led-test --peer 192.168.1.2
+/opt/wlan/tests/cts-led-test --peer 192.168.1.2
 ```
 
 이미지를 교체하기 전에 수동 복사로 사용할 경우에는 개발 PC의 레이어 루트에서
-스크립트 하나를 보드에 복사한다.
+스크립트와 안내 문서를 보드의 같은 경로에 복사한다.
 
 ```sh
-scp recipes-fsl/images/files/rtl8211f_led_board.py root@192.168.1.5:/tmp/
+ssh root@192.168.1.5 'install -d -m 0755 /opt/wlan/tests'
+scp recipes-fsl/images/files/rtl8211f_led_board.py root@192.168.1.5:/opt/wlan/tests/cts-led-test
+scp recipes-fsl/images/files/README.rtl8211f-led-board.md root@192.168.1.5:/opt/wlan/tests/README.cts-led-test.md
 ssh -t root@192.168.1.5
-python3 /tmp/rtl8211f_led_board.py --peer 192.168.1.2
+chmod 0755 /opt/wlan/tests/cts-led-test
+chmod 0644 /opt/wlan/tests/README.cts-led-test.md
+/opt/wlan/tests/cts-led-test --peer 192.168.1.2
 ```
 
 `--check-current`는 LCR의 쓰기 가능 비트가 `0x0279`인지, EEELCR의 LED EEE
@@ -96,10 +101,10 @@ SSH로 입력할 필요는 없다.
 
 ```sh
 # 케이블 단계만 생략: 종료 코드 2, 전체 검증 미완료
-cts-led-test --peer 192.168.1.2 --skip-cable
+/opt/wlan/tests/cts-led-test --peer 192.168.1.2 --skip-cable
 
 # 터미널 입력 없이 링크/레지스터/ping만 확인: 시각/케이블 단계 생략, 종료 코드 2
-cts-led-test --peer 192.168.1.2 --no-observe
+/opt/wlan/tests/cts-led-test --peer 192.168.1.2 --no-observe
 ```
 
 ## 로그와 복구
