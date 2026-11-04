@@ -1,8 +1,14 @@
 #!/usr/bin/env python3
-"""Interactive RTL8211F LED scenarios; run on the board as root with Python 3.9+.
+"""RTL8211F LED function tests for existing BSPs and boards (root, Python 3.9+).
 
-Use --plan without hardware, or --check-current to inspect the current policy.
-Full scenarios temporarily change link advertisements and LED configuration.
+No BSP/DTS or wiring update is needed: scenarios temporarily program LEDs and
+link advertisements, then restore the original configuration. The default
+board uses LED0=ORANGE, LED1=GREEN and LED2=YELLOW. Use --board modified
+for the new green/yellow wiring. Both boards test the same LED0/LED1 policy;
+LED2 stays OFF. The existing board's mixed 10M hue is not a REDACTED_PUBLIC_EXPORT criterion.
+Use --check-current to inspect any initial policy, --check-policy to require
+the target policy, or --plan to see scenarios without accessing hardware.
+Use --scenario 1000M, 100M or 10M for one LINK/ACT check and restoration.
 """
 
 import argparse
@@ -39,12 +45,41 @@ BMCR_TRANSIENT = 0x8200  # RESET and self-clearing ANRESTART
 BMCR_UNSAFE = 0xCC00  # RESET, LOOPBACK, POWERDOWN, ISOLATE
 TERMINATION_SIGNALS = (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)
 CASES = (
-    ("1000M", 1000, POLICY, "ON+ACT", "OFF"),
-    ("100M", 100, POLICY, "OFF", "ON+ACT"),
-    ("10M", 10, POLICY, "ON+ACT", "ON+ACT"),
-    ("10M_LED0_only", 10, 0x0019, "ON+ACT", "OFF"),
-    ("10M_LED1_only", 10, 0x0260, "OFF", "ON+ACT"),
+    ("1000M", 1000, POLICY, "ON+ACT", "OFF", "OFF"),
+    ("100M", 100, POLICY, "OFF", "ON+ACT", "OFF"),
+    ("10M", 10, POLICY, "ON+ACT", "ON+ACT", "OFF"),
+    ("10M_LED0_only", 10, 0x0019, "ON+ACT", "OFF", "OFF"),
+    ("10M_LED1_only", 10, 0x0260, "OFF", "ON+ACT", "OFF"),
 )
+BOARD_DESCRIPTIONS = {
+    "existing": "LED0=ORANGE, LED1=GREEN, LED2=YELLOW (unused). At 10M LED0+LED1 are combined.",
+    "modified": "LED0=green and LED1=yellow use separate windows; LED2 is unused.",
+}
+
+
+def selected_cases(scenario):
+    if scenario == "all":
+        return CASES
+    for case in CASES:
+        if case[0] == scenario:
+            return (case,)
+    raise ValueError("Unknown scenario: " + scenario)
+
+
+def visible_expectation(board, led0, led1, led2, activity=False):
+    active = "blinking during ping" if activity else "ON at idle"
+    if board == "existing":
+        if led0 == led1 == "ON+ACT":
+            return (f"LED0+LED1 combined indication {active} "
+                    f"(mixed ORANGE/GREEN; hue is not graded); LED2={led2}")
+        orange = active if led0 == "ON+ACT" else "OFF"
+        green = active if led1 == "ON+ACT" else "OFF"
+        return f"LED0=ORANGE {orange}; LED1=GREEN {green}; LED2={led2}"
+    if board == "modified":
+        green = active if led0 == "ON+ACT" else "OFF"
+        yellow = active if led1 == "ON+ACT" else "OFF"
+        return f"green LED0 window {green}; yellow LED1 window {yellow}; LED2={led2}"
+    raise ValueError("Unknown board wiring: " + board)
 
 
 def save_json(path, value):
@@ -397,12 +432,15 @@ def cable_case(phy, state, args, log):
 
 def run(args, descriptor):
     phy = MiiPhy(args.interface, args.phy_addr)
-    if args.check_current:
+    if args.check_current or args.check_policy:
         phy.identify()
-        lcr, eee = phy.verify_leds(POLICY)
+        lcr = phy.read_at(LED_PAGE, LCR)
+        eee = phy.read_at(LED_PAGE, EEELCR)
+        matches = (lcr & LCR_MASK) == POLICY and not (eee & EEE_LED_MASK)
         print(json.dumps({"phy_id": hex(PHY_ID), "lcr": hex(lcr), "eeelcr": hex(eee),
-                          "link": link_state(args.interface)}, indent=2))
-        return 0
+                          "policy_matches": matches, "link": link_state(args.interface)}, indent=2))
+        return 1 if args.check_policy and not matches else 0
+    cases = selected_cases(args.scenario)
     if not args.no_observe and not sys.stdin.isatty():
         raise RuntimeError("Use a board console or ssh -t, or choose --no-observe")
     if not shutil.which("ping"):
@@ -415,28 +453,34 @@ def run(args, descriptor):
     state_path = directory / "original.json"
     save_json(state_path, state)
     log(f"Saved original configuration: {state_path}")
-    log("Existing connector: LED0=orange, LED1=green share a window; LED2 is the other window.")
-    log("Initial policy snapshot is evidence of the pre-test state; this run temporarily programs LEDs.")
-    results = {"original": state, "cases": [], "restored": False}
+    log(f"Board: {args.board}. {BOARD_DESCRIPTIONS[args.board]}")
+    log(f"Selected scenario: {args.scenario}")
+    log(f"Initial LCR=0x{state['lcr']:04x}, EEELCR=0x{state['eeelcr']:04x}; any original policy is accepted.")
+    log("No BSP/DTS update required: this test temporarily programs LEDs and restores the original configuration.")
+    results = {"board": args.board, "scenario": args.scenario, "policy_source": "temporary-mdio",
+               "original": state, "cases": [], "restored": False}
     exit_code = 1
     changed = False
     try:
         start_watchdog(state_path, descriptor, args.watchdog_timeout)
-        for name, speed, value, led0, led1 in CASES:
-            item = {"case": name, "speed": speed, "lcr": hex(value)}
+        for name, speed, value, led0, led1, led2 in cases:
+            expected = {"steady": visible_expectation(args.board, led0, led1, led2),
+                        "activity": visible_expectation(args.board, led0, led1, led2, activity=True)}
+            item = {"case": name, "speed": speed, "lcr": hex(value), "expected": expected}
             results["cases"].append(item)
-            log(f"Scenario {name}: LED0={led0}, LED1={led1}, LED2=OFF")
+            log(f"Scenario {name}: LED0={led0}, LED1={led1}, LED2={led2}")
             changed = True  # Recovery is required even after a partial write failure.
             set_speed(phy, state, speed)
             phy.leds(value)
             item["link"] = wait_link(phy, speed, args.link_timeout)
             phy.verify_leds(value)
-            item["steady"] = observe("Expected outputs steadily ON at idle and other outputs OFF?", args, log)
+            item["steady"] = observe("Observed " + expected["steady"] + "?", args, log)
             item["ping"] = ping_peer(args, directory, name, log)
-            item["activity"] = observe("Expected outputs blinked during ping and other outputs stayed OFF?", args, log)
+            item["activity"] = observe("Observed " + expected["activity"] + "?", args, log)
             phy.verify_leds(value)
             save_json(directory / "results.json", results)
-        results["cases"].append(cable_case(phy, state, args, log))
+        if args.scenario == "all":
+            results["cases"].append(cable_case(phy, state, args, log))
         statuses = [value for item in results["cases"] for key, value in item.items()
                     if key in ("steady", "ping", "activity", "result")]
         exit_code = 1 if "FAIL" in statuses else (2 if "SKIP" in statuses else 0)
@@ -472,22 +516,32 @@ def main():
     parser.add_argument("--interface", default="eth0", type=validate_interface)
     parser.add_argument("--phy-addr", default=0, type=int)
     parser.add_argument("--peer", help="IPv4 peer responding to ping, e.g. 192.168.1.2")
+    parser.add_argument("--board", choices=tuple(BOARD_DESCRIPTIONS), default="existing",
+                        help="existing three-LED board (default), or modified two-LED green/yellow board")
+    parser.add_argument("--scenario", choices=("all",) + tuple(case[0] for case in CASES), default="all",
+                        help="run only the selected LINK/ACT case; all (default) also includes output diagnostics and cable checks")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--plan", action="store_true", help="print scenarios without accessing hardware")
-    mode.add_argument("--check-current", action="store_true", help="check current LED policy without changing it")
+    mode.add_argument("--check-current", action="store_true", help="read current registers; an old BSP policy is accepted")
+    mode.add_argument("--check-policy", action="store_true", help="require target LED0/LED1 policy 0x0279 without changing it; mismatch exits 1")
     mode.add_argument("--recover", type=Path, metavar="STATE", help="restore a saved original.json after its run ends")
     parser.add_argument("--no-observe", action="store_true", help="skip visual/cable checks; successful register/link checks exit 2")
-    parser.add_argument("--skip-cable", action="store_true", help="skip unplug/replug; incomplete coverage exits 2")
+    parser.add_argument("--skip-cable", action="store_true", help="skip unplug/replug in all; incomplete all coverage exits 2")
     parser.add_argument("--link-timeout", type=int, default=30)
     parser.add_argument("--observation-timeout", type=int, default=45)
     parser.add_argument("--watchdog-timeout", type=int, default=900)
     parser.add_argument("--_watchdog", nargs=4, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.plan:
+        print(f"Board: {args.board}. {BOARD_DESCRIPTIONS[args.board]}")
+        print(f"Selected scenario: {args.scenario}")
+        print("No BSP/DTS update required. Scenarios temporarily program LEDs, then restore the initial policy.")
         print("Case             Mbps  LCR     LED0    LED1    LED2")
-        for name, speed, value, led0, led1 in CASES:
-            print(f"{name:16} {speed:4}  0x{value:04x}  {led0:7} {led1:7} OFF")
-        print("cable_down_up    1000  0x0279  OFF while disconnected")
+        for name, speed, value, led0, led1, led2 in selected_cases(args.scenario):
+            print(f"{name:16} {speed:4}  0x{value:04x}  {led0:7} {led1:7} {led2}")
+            print("  Visible: " + visible_expectation(args.board, led0, led1, led2))
+        if args.scenario == "all":
+            print(f"cable_down_up    1000  0x{POLICY:04x}  all LED windows OFF while disconnected")
         return 0
     if os.geteuid() != 0:
         parser.error("Run on the board as root (MII ioctl needs CAP_NET_ADMIN)")
@@ -508,7 +562,7 @@ def main():
     if any(not 1 <= value <= 3600 for value in
            (args.link_timeout, args.observation_timeout, args.watchdog_timeout)):
         parser.error("Timeouts must be 1..3600 seconds")
-    if not args.check_current:
+    if not (args.check_current or args.check_policy):
         if not args.peer:
             parser.error("--peer is required for scenarios")
         peer = ipaddress.IPv4Address(args.peer)
