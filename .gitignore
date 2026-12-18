@@ -15,3 +15,7 @@ recipes-rootfs/cts-rootfs/files/deb/wlan.deb
 
 # 세션 체크포인트 파일
 HANDOFF.*.md
+
+# GitLab-only distribution archives
+*.[dD][eE][bB]
+*.tar

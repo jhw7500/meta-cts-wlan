@@ -1,0 +1,13 @@
+name: Commit evidence audit
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  push:
+
+jobs:
+  audit:
+    permissions:
+      actions: read
+      contents: read
+    uses: jhw7500/automation/.github/workflows/commit-evidence-audit.yml@d4d53be187b2e16c3fb29d022f7a895a8ec06a18
