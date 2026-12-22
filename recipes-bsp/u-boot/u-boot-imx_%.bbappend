@@ -9,3 +9,6 @@ SRC_URI += " \
     file://0003-configs-imx93-usbtty-console.patch \
     file://0004-arm-dts-imx93-add-cts-wlan-board.patch \
 "
+
+# 1GB LPDDR4 시험 이미지에서만 적용한다 (conf/lpddr4-1gb.conf 를 지정했을 때).
+SRC_URI:append:lpddr4-1gb = " file://0005-board-imx93_evk-lpddr4x-1gb-single-rank.patch"
