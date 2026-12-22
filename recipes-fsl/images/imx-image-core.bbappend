@@ -343,10 +343,13 @@ EXTRA_USERS_PARAMS = "useradd -m -d /home/${CTS_FTP_USER} -s /bin/sh ${CTS_FTP_U
 ROOTFS_POSTPROCESS_COMMAND:append = " ; set_ftp_account_password "
 
 set_ftp_account_password() {
-    # 순서가 어긋나 useradd 가 아직 안 돌았으면 비밀번호 없는 계정이 조용히
-    # 남으므로, 그 경우 빌드를 세운다.
-    if ! grep -q '^${CTS_FTP_USER}:' ${IMAGE_ROOTFS}/etc/passwd; then
-        bbfatal "FTP 계정이 없다 - extrausers 의 useradd 가 먼저 실행되지 않았다"
+    # useradd 가 아직 안 돌았거나, 이름이 이미 있어 useradd 가 건너뛴 시스템
+    # 계정(ftp, root 등)이면 빌드를 세운다. root 는 홈과 쉘이 조건에 맞을 수
+    # 있으므로 uid 도 확인한다.
+    if ! awk -F: -v user='${CTS_FTP_USER}' '
+            $1 == user && $3 >= 1000 && $6 == "/home/" user && $7 == "/bin/sh" { found = 1 }
+            END { exit !found }' ${IMAGE_ROOTFS}/etc/passwd; then
+        bbfatal "CTS_FTP_USER 로 만든 일반 계정이 없다 - 기존 시스템 계정 이름은 쓸 수 없다"
     fi
     printf '%s:%s\n' '${CTS_FTP_USER}' '${CTS_FTP_PASSWORD}' | chpasswd -R ${IMAGE_ROOTFS} -c SHA512
 }
