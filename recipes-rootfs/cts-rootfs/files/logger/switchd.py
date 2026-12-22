@@ -26,7 +26,7 @@ LOG_TAG = "switchd"
 #    sh.setFormatter(logging.Formatter('%(name)s[%(process)d]: %(message)s'))
 #    logger.addHandler(sh)
 #except Exception:
-#    REDACTED_PUBLIC_EXPORT
+#    pass
 
 #def log(msg):
 #    logger.info(msg)
@@ -234,7 +234,7 @@ def main():
         except Exception:
             try: proc.kill()
             except Exception:
-                REDACTED_PUBLIC_EXPORT
+                pass
 
     logger.message("info", "stopped", _EXTRA_())
 

@@ -603,7 +603,7 @@ diff -Naur orig/extcmd.c new/extcmd.c
 +    int chdir_ret = chdir("/");
 +    (void) chdir_ret;
 +  }
-+  /* Self-imposed deadline, so a wedged handler dies even if it has REDACTED_PUBLIC_EXPORTed the
++  /* Self-imposed deadline, so a wedged handler dies even if it has passed the
 +   * pipe on to something else.
 +   */
 +  (void) alarm(VSF_EXTCMD_TIMEOUT_SECS);
@@ -612,7 +612,7 @@ diff -Naur orig/extcmd.c new/extcmd.c
 +}
 +
 +/* Writes "NAME=value" into p_buf. Returns 0 if there is no value or it does
-+ * not fit, in which case the variable is simply not REDACTED_PUBLIC_EXPORTed.
++ * not fit, in which case the variable is simply not passed.
 + */
 +static int
 +extcmd_set_env(char* p_buf, unsigned int buf_len, const char* p_name,
