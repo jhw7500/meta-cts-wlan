@@ -62,12 +62,20 @@ class FtpAccountTest(unittest.TestCase):
             result = set_password(root, "tester", password)
         self.assertEqual((result.returncode, result.stdout), (0, "tester:%s\n" % password))
 
-    def test_missing_account_stops_build(self):
-        with tempfile.TemporaryDirectory() as root:
-            (Path(root) / "etc").mkdir()
-            (Path(root) / "etc/passwd").write_text("root:x:0:0::/:/bin/sh\n")
-            result = set_password(root, "tester", "x")
-        self.assertEqual((result.returncode, result.stdout), (1, ""))
+    def test_unusable_account_stops_build(self):
+        cases = {
+            "missing": ("tester", "other:x:1000:1000::/home/other:/bin/sh"),
+            "system ftp": ("ftp", "ftp:x:998:998::/var/lib/ftp:/bin/false"),
+            "root": ("root", "root:x:0:0:root:/home/root:/bin/sh"),
+            "no login shell": ("tester", "tester:x:1000:1000::/home/tester:/bin/false"),
+            "other home": ("tester", "tester:x:1000:1000::/srv/tester:/bin/sh"),
+        }
+        for name, (user, entry) in cases.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as root:
+                (Path(root) / "etc").mkdir()
+                (Path(root) / "etc/passwd").write_text(entry + "\n")
+                result = set_password(root, user, "x")
+                self.assertEqual((result.returncode, result.stdout), (1, ""))
 
 
 if __name__ == "__main__":
