@@ -139,7 +139,7 @@ static void msleep(unsigned int milliseconds) { }
 static struct device_node node;
 static struct rtl821x_priv priv;
 static struct phy_device phy;
-static int REDACTED_PUBLIC_EXPORTed;
+static int passed;
 
 static void reset_fixture(void)
 {
@@ -160,7 +160,7 @@ static void reset_fixture(void)
 	bus.fail_reg = -1;
 }
 
-#define PASS(name) do { REDACTED_PUBLIC_EXPORTed++; printf("PASS: %s\n", name); } while (0)
+#define PASS(name) do { passed++; printf("PASS: %s\n", name); } while (0)
 
 int main(void)
 {
@@ -278,6 +278,6 @@ int main(void)
 	assert(bus.lcr == 0x6251 && bus.eee == 0x600f && !bus.writes);
 	PASS("unconfigured initialization and resume preserve defaults");
 
-	printf("%d behavioral cases REDACTED_PUBLIC_EXPORTed\n", REDACTED_PUBLIC_EXPORTed);
+	printf("%d behavioral cases passed\n", passed);
 	return 0;
 }

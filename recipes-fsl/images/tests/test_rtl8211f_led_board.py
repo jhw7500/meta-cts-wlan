@@ -330,7 +330,7 @@ class LegacyBoardRuntimeTest(unittest.TestCase):
                                             "eeelcr": 0x6001}])
                 self.assert_original_registers_restored(phy)
 
-    def test_selected_speed_with_observations_REDACTED_PUBLIC_EXPORTes_without_cable_skip(self):
+    def test_selected_speed_with_observations_passes_without_cable_skip(self):
         with tempfile.TemporaryDirectory() as directory:
             exit_code, results, phy, samples = self.run_scenario(
                 directory, lambda _phy, speed, _timeout: {

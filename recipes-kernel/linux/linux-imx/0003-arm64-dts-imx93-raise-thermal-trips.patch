@@ -1,7 +1,7 @@
 From: hwjo <hwjo@cantops.biz>
 Subject: [PATCH] arm64: dts: imx93: raise CPU thermal trip points
 
-Raise the CPU thermal trip points so the REDACTED_PUBLIC_EXPORTive/critical thresholds do
+Raise the CPU thermal trip points so the passive/critical thresholds do
 not throttle or shut the board down during sustained bridge traffic in
 a sealed enclosure.
 
@@ -25,7 +25,7 @@ index 044052b3decd..bd0fa5dbeb09 100644
 -					temperature = <80000>;
 +					temperature = <100000>;	//default:80000
  					hysteresis = <2000>;
- 					type = "REDACTED_PUBLIC_EXPORTive";
+ 					type = "passive";
  				};
  
  				cpu_crit: cpu-crit {
