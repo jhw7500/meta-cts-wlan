@@ -765,7 +765,7 @@ diff -Naur orig/extcmd.c new/extcmd.c
 + * unlike the log copy, which keeps its bytes >= 0x80 (see
 + * extcmd_append_sanitised): an FTP reply is ASCII text, and the tools reading
 + * these replies tokenise them, so a byte that is half a UTF-8 sequence is of
-+ * no use to them and is better replaced than REDACTED_PUBLIC_EXPORTed on.
++ * no use to them and is better replaced than passed on.
 + */
 +static int
 +extcmd_reply_line(const struct mystr* p_out_str, struct mystr* p_line_str)

@@ -245,7 +245,7 @@ watchdog을 가동하기 위한 최초 레지스터 백업 구간은 SIGKILL 복
 
 | Exit | Meaning |
 | ---: | --- |
-| 0 | All requested checks REDACTED_PUBLIC_EXPORTed and original registers restored |
+| 0 | All requested checks passed and original registers restored |
 | 1 | Failure, abort, timeout or incomplete restoration |
 | 2 | Checks skipped or invalid CLI usage; complete verification remains pending |
 

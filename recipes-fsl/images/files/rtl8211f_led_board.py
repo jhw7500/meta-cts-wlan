@@ -5,7 +5,7 @@ No BSP/DTS or wiring update is needed: scenarios temporarily program LEDs and
 link advertisements, then restore the original configuration. The default
 board uses LED0=ORANGE, LED1=GREEN and LED2=YELLOW. Use --board modified
 for the new green/yellow wiring. Both boards test the same LED0/LED1 policy;
-LED2 stays OFF. The existing board's mixed 10M hue is not a REDACTED_PUBLIC_EXPORT criterion.
+LED2 stays OFF. The existing board's mixed 10M hue is not a pass criterion.
 Use --check-current to inspect any initial policy, --check-policy to require
 the target policy, or --plan to see scenarios without accessing hardware.
 Use --scenario 1000M, 100M or 10M for one LINK/ACT check and restoration.
@@ -120,7 +120,7 @@ class Log:
         try:
             print(line, flush=True)
         except (BrokenPipeError, OSError):
-            REDACTED_PUBLIC_EXPORT  # Recovery and file logging must survive a lost terminal.
+            pass  # Recovery and file logging must survive a lost terminal.
 
 
 def validate_interface(value):
@@ -155,7 +155,7 @@ class MiiPhy:
             raise ValueError("Clause 22 PHY address must be 0..31")
         flags = int((Path("/sys/class/net") / interface / "flags").read_text().strip(), 16)
         if not flags & 1:
-            raise RuntimeError("The selected interface must already be REDACTED_PUBLIC_EXPORTistratively UP")
+            raise RuntimeError("The selected interface must already be administratively UP")
         self.address = address
         self.socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         attached = self.ioctl(0x8947, 0)[0]  # SIOCGMIIPHY
@@ -327,12 +327,12 @@ def watchdog(state_path, descriptor, parent_fd, deadline):
                 try:
                     signal.pidfd_send_signal(parent_fd, signal.SIGTERM)
                 except ProcessLookupError:
-                    REDACTED_PUBLIC_EXPORT
+                    pass
                 if not process_exited(parent_fd, 5000):
                     try:
                         signal.pidfd_send_signal(parent_fd, signal.SIGKILL)
                     except ProcessLookupError:
-                        REDACTED_PUBLIC_EXPORT
+                        pass
                     if not process_exited(parent_fd, 5000):
                         raise RuntimeError("Parent cannot be stopped; refusing concurrent PHY writes")
             if not state_path.with_name("restored.json").exists():
@@ -354,7 +354,7 @@ def start_watchdog(state_path, descriptor, seconds):
                 [sys.executable, str(copy), "--_watchdog", str(state_path), str(descriptor),
                  str(parent_fd), str(time.monotonic() + seconds)], start_new_session=True,
                 stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
-                REDACTED_PUBLIC_EXPORT_fds=(descriptor, parent_fd))
+                pass_fds=(descriptor, parent_fd))
     finally:
         os.close(parent_fd)
     deadline = time.monotonic() + 5
@@ -401,9 +401,9 @@ def ping_peer(args, directory, name, log):
         timeout=15, env={**os.environ, "LC_ALL": "C"})
     (directory / (name + "-ping.txt")).write_text(result.stdout)
     counts = re.search(r"(\d+) packets transmitted, (\d+) (?:packets )?received", result.stdout)
-    REDACTED_PUBLIC_EXPORTed = result.returncode == 0 and counts is not None and counts.groups() == ("20", "20")
-    log("Ping " + ("PASS 20/20" if REDACTED_PUBLIC_EXPORTed else "FAIL; see " + name + "-ping.txt"))
-    return "PASS" if REDACTED_PUBLIC_EXPORTed else "FAIL"
+    passed = result.returncode == 0 and counts is not None and counts.groups() == ("20", "20")
+    log("Ping " + ("PASS 20/20" if passed else "FAIL; see " + name + "-ping.txt"))
+    return "PASS" if passed else "FAIL"
 
 
 def cable_case(phy, state, args, log):
