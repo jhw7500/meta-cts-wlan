@@ -19,3 +19,4 @@ HANDOFF.*.md
 # GitLab-only distribution archives
 *.[dD][eE][bB]
 *.tar
+recipes-rootfs/cts-rootfs/files/driver/*.ko
