@@ -61,7 +61,7 @@ def write_to_console(msg: str):
     try:
         os.write(fd, msg.encode("utf-8", "replace"))
     except OSError:
-        REDACTED_PUBLIC_EXPORT
+        pass
     finally:
         os.close(fd)
 
@@ -75,7 +75,7 @@ def write_to_usb(msg: str):
     try:
         os.write(fd, msg.encode("utf-8", "replace"))
     except OSError:
-        REDACTED_PUBLIC_EXPORT
+        pass
     finally:
         os.close(fd)
 

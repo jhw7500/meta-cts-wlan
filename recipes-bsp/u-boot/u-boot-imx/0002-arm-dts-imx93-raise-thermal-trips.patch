@@ -23,7 +23,7 @@ index 2e521682e2e..98fdfa5f089 100644
 -					temperature = <80000>;
 +					temperature = <100000>;
  					hysteresis = <2000>;
- 					type = "REDACTED_PUBLIC_EXPORTive";
+ 					type = "passive";
  				};
  
  				cpu_crit: cpu-crit {

@@ -209,7 +209,7 @@ CORE_IMAGE_EXTRA_INSTALL += "libpcre2"
 #CORE_IMAGE_EXTRA_INSTALL += "webmin-module-usermin"
 #CORE_IMAGE_EXTRA_INSTALL += "webmin-module-man"
 #CORE_IMAGE_EXTRA_INSTALL += "webmin-module-webmin"
-#CORE_IMAGE_EXTRA_INSTALL += "webmin-module-REDACTED_PUBLIC_EXPORTwd"
+#CORE_IMAGE_EXTRA_INSTALL += "webmin-module-passwd"
 #CORE_IMAGE_EXTRA_INSTALL += "webmin-module-change-user"
 #CORE_IMAGE_EXTRA_INSTALL += "webmin-module-webmincron"
 #CORE_IMAGE_EXTRA_INSTALL += "webmin-theme-authentic-theme"
@@ -251,7 +251,7 @@ CORE_IMAGE_EXTRA_INSTALL += "perl-module-time-piece"
 CORE_IMAGE_EXTRA_INSTALL += "perl-module-time-seconds"
 CORE_IMAGE_EXTRA_INSTALL += "perl-module-perlio"
 
-CORE_IMAGE_EXTRA_INSTALL += "sshREDACTED_PUBLIC_EXPORT"
+CORE_IMAGE_EXTRA_INSTALL += "sshpass"
 CORE_IMAGE_EXTRA_INSTALL += "mdio-netlink"
 CORE_IMAGE_EXTRA_INSTALL += "mdio-tools"
 CORE_IMAGE_EXTRA_INSTALL += "devmem2"
@@ -320,18 +320,33 @@ cleanup_sysv_initscripts() {
 # ─────────────────────────────────────────────────────────────────────────
 inherit extrausers
 
-EXTRA_USERS_PARAMS = "useradd -m -d /home/REDACTED_PUBLIC_EXPORT -s /bin/sh REDACTED_PUBLIC_EXPORT;"
+# 계정 이름과 비밀번호는 이 저장소에 두지 않는다. conf/local.conf 처럼 추적되지
+# 않는 로컬 설정에서 넣는다(README IV 절). 값이 없으면 이 이미지 레시피만
+# 건너뛰므로 u-boot, 커널 같은 다른 레시피의 빌드에는 영향이 없다.
+CTS_FTP_USER ?= ""
+CTS_FTP_PASSWORD ?= ""
+
+python () {
+    for var in ("CTS_FTP_USER", "CTS_FTP_PASSWORD"):
+        value = d.getVar(var)
+        if not value:
+            raise bb.parse.SkipRecipe("%s 가 비어 있다. conf/local.conf 에 설정해야 한다" % var)
+        if "'" in value:
+            raise bb.parse.SkipRecipe("%s 에는 작은따옴표를 쓸 수 없다" % var)
+}
+
+EXTRA_USERS_PARAMS = "useradd -m -d /home/${CTS_FTP_USER} -s /bin/sh ${CTS_FTP_USER};"
 
 # 비밀번호는 EXTRA_USERS_PARAMS 를 거치지 않고 여기서 넣는다. extrausers 의
 # useradd 는 eval 을 통과하므로 crypt 해시의 '$' 가 확장되어 망가진다.
-# chREDACTED_PUBLIC_EXPORTwd 가 SHA-512 로 해싱하므로 이미지의 /etc/shadow 에는 평문이 남지 않는다.
-ROOTFS_POSTPROCESS_COMMAND:append = " ; set_REDACTED_PUBLIC_EXPORT_REDACTED_PUBLIC_EXPORTword "
+# chpasswd 가 SHA-512 로 해싱하므로 이미지의 /etc/shadow 에는 평문이 남지 않는다.
+ROOTFS_POSTPROCESS_COMMAND:append = " ; set_ftp_account_password "
 
-set_REDACTED_PUBLIC_EXPORT_REDACTED_PUBLIC_EXPORTword() {
+set_ftp_account_password() {
     # 순서가 어긋나 useradd 가 아직 안 돌았으면 비밀번호 없는 계정이 조용히
     # 남으므로, 그 경우 빌드를 세운다.
-    if ! grep -q '^REDACTED_PUBLIC_EXPORT:' ${IMAGE_ROOTFS}/etc/REDACTED_PUBLIC_EXPORTwd; then
-        bbfatal "REDACTED_PUBLIC_EXPORT 계정이 없다 - extrausers 의 useradd 가 먼저 실행되지 않았다"
+    if ! grep -q '^${CTS_FTP_USER}:' ${IMAGE_ROOTFS}/etc/passwd; then
+        bbfatal "FTP 계정이 없다 - extrausers 의 useradd 가 먼저 실행되지 않았다"
     fi
-    echo 'REDACTED_PUBLIC_EXPORT:REDACTED_PUBLIC_EXPORT' | chREDACTED_PUBLIC_EXPORTwd -R ${IMAGE_ROOTFS} -c SHA512
+    printf '%s:%s\n' '${CTS_FTP_USER}' '${CTS_FTP_PASSWORD}' | chpasswd -R ${IMAGE_ROOTFS} -c SHA512
 }

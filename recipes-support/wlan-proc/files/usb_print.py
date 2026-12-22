@@ -78,7 +78,7 @@ def main():
             os.write(fd, payload)
         except OSError:
             # EAGAIN 등은 무시
-            REDACTED_PUBLIC_EXPORT
+            pass
     finally:
         os.close(fd)
 
